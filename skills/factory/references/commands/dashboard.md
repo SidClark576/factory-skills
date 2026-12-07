@@ -1,0 +1,1 @@
+**/factory dashboard** (or `dash`). Open this repo's dashboard and do nothing else: no GUARD, no job, no lock, never a feature request. Run `F dash`; when `running` is false, start `F serve` with `run_in_background`. Then `open <url>` and reply with the url in one line. Works in an Orca worktree too (its `factory/` is the main checkout's).

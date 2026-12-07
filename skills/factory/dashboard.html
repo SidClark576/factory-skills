@@ -1,0 +1,1129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Factory</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --surface: #fff; --ink: #1b1b18; --muted: #6f6d65; --line: #e4e2da;
+    --pass: #1f7a4d; --pass-bg: #e3f2e9; --changes: #a84b06; --changes-bg: #fcebd9;
+    --pending: #77756d; --pending-bg: #efeee9; --human: #c0262d; --human-bg: #fde8e8;
+    --failed: #6b6a64; --failed-bg: #e9e8e3; --accent: #2b5fd9;
+    --purple: #7a4bd0; --ease: cubic-bezier(.16, 1, .3, 1);
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141413; --surface: #1d1d1b; --ink: #ecebe6; --muted: #9f9d94; --line: #2e2d2a;
+      --pass: #5cc48f; --pass-bg: #18301f; --changes: #f0a35c; --changes-bg: #3a2614;
+      --pending: #9f9d94; --pending-bg: #26251f; --human: #ff7a7f; --human-bg: #3d1a1c;
+      --failed: #a3a19a; --failed-bg: #2a2a27; --accent: #8fb0ff; --purple: #b69cff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, sans-serif; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 18px 24px 14px; border-bottom: 1px solid var(--line); }
+  h1 { margin: 0; font: 600 16px var(--mono); letter-spacing: -.02em; }
+  #status { color: var(--muted); font: 12px var(--mono); }
+  #power { margin-left: auto; padding: 5px 12px; border: 1px solid var(--line); border-radius: 8px; background: none;
+    color: var(--muted); font: 500 12px var(--mono); cursor: pointer; }
+  #power:hover:not(:disabled) { border-color: var(--human); color: var(--human); }
+  #power:disabled { cursor: default; }
+  /* stats: one flat strip, numbers carry the weight, labels stay quiet */
+  #stats { display: flex; flex-wrap: wrap; gap: 0; padding: 0 24px; border-bottom: 1px solid var(--line); }
+  .stat { flex: 1 1 120px; padding: 14px 16px 14px 0; min-width: 0; }
+  .stat + .stat { padding-left: 16px; border-left: 1px solid var(--line); }
+  .stat b { display: block; font: 600 20px/1.2 var(--mono); letter-spacing: -.02em; }
+  .stat b.warn { color: var(--changes); }
+  .stat span { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; line-height: 1.35; }
+  nav.tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 14px 24px 0; }
+  nav.tabs button, .bar button { padding: 5px 12px; border: 1px solid var(--line); border-radius: 8px; background: none;
+    color: inherit; font: 12px var(--mono); cursor: pointer; }
+  nav.tabs button[aria-pressed="true"], .bar button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--surface); }
+  /* repo switcher: every factory repo on this Mac, with how many jobs wait on you in each */
+  #repos { display: flex; flex-wrap: wrap; gap: 4px; padding: 12px 24px; border-bottom: 1px solid var(--line); }
+  #repos button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: 1px solid transparent;
+    border-radius: 8px; background: none; color: var(--muted); font: 12px var(--mono); cursor: pointer; }
+  #repos button:hover { color: var(--ink); border-color: var(--line); }
+  #repos button[aria-pressed="true"] { color: var(--ink); border-color: var(--line); background: var(--surface); font-weight: 600; }
+  #repos .n { padding: 0 6px; border-radius: 99px; color: var(--human); background: var(--human-bg); font-weight: 600; }
+  button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .view { padding: 20px 24px 48px; }
+  /* kanban, the pipeline left to right; a column with jobs gets real width, an empty one stays slim */
+  #board { display: grid; gap: 12px; align-items: start; overflow-x: auto; padding-bottom: 8px; }
+  .col { display: grid; gap: 8px; padding: 10px; border-radius: 12px; background: var(--pending-bg); min-width: 0; }
+  .col.attn { background: var(--human-bg); }
+  .col h2 { display: flex; align-items: center; gap: 8px; margin: 2px 2px 2px; font: 600 12px var(--mono); text-transform: uppercase;
+    letter-spacing: .06em; color: var(--muted); }
+  .col.attn h2 { color: var(--human); }
+  .col h2 b { padding: 0 7px; border-radius: 99px; background: var(--surface); font-weight: 600; color: var(--ink); }
+  .col.empty h2 b { color: var(--muted); font-weight: 400; }
+  .col h2 { white-space: nowrap; }
+  .col.done-col { max-height: calc(100vh - 120px); overflow-y: auto; }  /* "show all" scrolls inside the column, not the page */
+  .calm { padding: 14px 16px; border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); font-size: 13px; }
+  /* done jobs: small cards, title + PR + age; the full card detail is one click away */
+  .mini { display: grid; gap: 3px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); min-width: 0; }
+  .mini .t { display: grid; gap: 2px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .mini .t:hover .title { text-decoration: underline; }
+  .mini .title { font-weight: 500; font-size: 13px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .mini.cancelled .title { color: var(--muted); text-decoration: line-through; }
+  .mini .foot { padding-top: 4px; }
+  .mini a { color: var(--accent); font: 11px var(--mono); text-decoration: none; }
+  .mini a:hover { text-decoration: underline; }
+  .repo { font: 600 11px var(--mono); color: var(--accent); }
+  @media (max-width: 720px) {
+    header, #stats, nav.tabs, #repos, .view { padding-left: 16px; padding-right: 16px; }
+    #stats { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+    .stat, .stat + .stat { padding: 10px 0; border-left: 0; }
+    #board { grid-template-columns: 1fr !important; }  /* phone: columns stack, empty ones hide */
+    .col.empty { display: none; }
+    .stat:nth-child(n+5) { display: none; }  /* phone: the 4 headline numbers, so the board starts higher */
+  }
+  .more { padding: 6px; border: 1px dashed var(--line); border-radius: 8px; background: none; color: var(--muted); font: 12px var(--mono); cursor: pointer; }
+  .more:hover { color: var(--ink); border-color: var(--muted); }
+  .card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; width: 100%; text-align: left; padding: 12px 14px; border: 1px solid var(--line);
+    border-radius: 8px; background: var(--surface); color: inherit; font: inherit; cursor: pointer; min-width: 0;
+    transition: border-color .15s, transform .25s var(--ease), box-shadow .25s var(--ease); }
+  .card:hover { border-color: var(--muted); transform: translateY(-2px); box-shadow: 0 8px 20px -12px rgb(0 0 0 / .4); }
+  .card:active { transform: translateY(1px); }
+  .card.human { box-shadow: inset 3px 0 0 var(--human); }
+  .card.human:hover { box-shadow: inset 3px 0 0 var(--human), 0 8px 20px -12px rgb(0 0 0 / .4); }
+  .card.stuck:hover { box-shadow: inset 3px 0 0 var(--changes), 0 8px 20px -12px rgb(0 0 0 / .4); }
+  .card.failed { color: var(--failed); }
+  .card.stuck { box-shadow: inset 3px 0 0 var(--changes); }
+  .stuck-note { padding: 2px 6px; border-radius: 4px; font: 11px var(--mono); color: var(--changes);
+    background: var(--changes-bg); overflow-wrap: anywhere; }
+  .id, .meta { font: 11px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+  .head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; }
+  .head > :last-child { white-space: nowrap; }
+  .head > :first-child { min-width: 0; }  /* lets a long worktree chip ellipsize instead of spilling out of the card */
+  .title { font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+  .running { font: 11px var(--mono); color: var(--accent); }
+  .reason { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+  .card .reason { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; padding-top: 6px; border-top: 1px solid var(--line); }
+  .round { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font: 11px var(--mono); color: var(--muted); }
+  .chip { padding: 1px 6px; border-radius: 99px; font: 11px var(--mono); }
+  .chip.wt { display: inline-block; max-width: 100%; vertical-align: bottom; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    background: none; border: 1px solid var(--line); color: var(--muted); }
+  .mini .t .chip.wt { justify-self: start; }
+  .PASS, .pass { color: var(--pass); background: var(--pass-bg); }
+  .CHANGES, .fail { color: var(--changes); background: var(--changes-bg); }
+  .pending { color: var(--pending); background: var(--pending-bg); }
+  .tag { color: var(--accent); background: var(--pending-bg); }
+  .empty { color: var(--muted); font-size: 12px; }
+  .list { display: grid; gap: 8px; max-width: 900px; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; border: 1px solid var(--line);
+    border-radius: 8px; background: var(--surface); color: inherit; font: inherit; text-align: left; width: 100%; }
+  button.row { cursor: pointer; }
+  .row .grow { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+  .done { color: var(--muted); text-decoration: line-through; }
+  dialog { width: min(960px, calc(100vw - 16px)); max-height: calc(100vh - 32px); padding: 0; border: 1px solid var(--line);
+    border-radius: 10px; background: var(--surface); color: var(--ink); }
+  dialog::backdrop { background: rgb(0 0 0 / .4); }
+  .bar { display: flex; flex-wrap: wrap; gap: 4px; padding: 10px; border-bottom: 1px solid var(--line); }
+  .bar .close { margin-left: auto; }
+  pre { margin: 0; padding: 14px; white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.55 var(--mono); }
+  dialog[open] { display: flex; flex-direction: column; overflow: hidden; }
+  #doc { flex: 1; min-height: 0; overflow-y: auto; }
+  .md { padding: 18px 24px 28px; max-width: 82ch; margin: 0 auto; font-size: 14.5px; line-height: 1.6; }
+  .md h1, .md h2, .md h3, .md h4 { margin: 1.4em 0 .4em; line-height: 1.25; }
+  .md h1 { font-size: 1.45em; } .md h2 { font-size: 1.2em; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+  .md h3 { font-size: 1.05em; } .md h4 { font-size: 1em; color: var(--muted); }
+  .md > :first-child { margin-top: 0; }
+  .md p, .md ul, .md ol, .md blockquote, .md table, .md pre { margin: 0 0 .8em; }
+  .md ul, .md ol { padding-left: 1.4em; } .md li { margin: .2em 0; }
+  .shots { display: grid; gap: 16px; padding: 18px 24px 28px; max-width: 1100px; margin: 0 auto; }
+  .shots figure { margin: 0; } .shots img, .shots video { display: block; max-width: 100%; border: 1px solid var(--line); border-radius: 8px; }
+  .shots h2 { margin: .4em 0 0; font-size: 1.1em; } .steps { margin: 0; padding-left: 1.4em; display: grid; gap: 12px; line-height: 1.5; }
+  .steps figure { margin-top: 6px; } .walk-empty { padding: 18px 24px 0; max-width: 1100px; margin: 0 auto; }
+  .bar > .meta { align-self: center; margin-right: 8px; }
+  .shots figcaption { font: 11px var(--mono); color: var(--muted); margin-top: 4px; overflow-wrap: anywhere; }
+  .done-items { display: grid; gap: 8px; }
+  .done-items summary { padding: 4px 0; color: var(--muted); font: 12px var(--mono); cursor: pointer; }
+  .list h3.repo-h { margin: 16px 0 0; font: 600 12px var(--mono); color: var(--accent); }
+  .list h3.repo-h:first-child { margin-top: 0; }
+  .md li.task { list-style: none; margin-left: -1.2em; }
+  .md code { padding: 1px 5px; border-radius: 4px; background: var(--pending-bg); font: .88em var(--mono); overflow-wrap: anywhere; }
+  .md pre { padding: 12px; border-radius: 8px; background: var(--pending-bg); }
+  .md pre code { padding: 0; background: none; }
+  .md blockquote { padding: 2px 12px; border-left: 3px solid var(--line); color: var(--muted); }
+  .md hr { border: 0; border-top: 1px solid var(--line); margin: 1.2em 0; }
+  .md table { border-collapse: collapse; display: block; overflow-x: auto; font-size: .92em; }
+  .md th, .md td { padding: 5px 10px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
+  .md th { background: var(--pending-bg); }
+  .md a { color: var(--accent); }
+  .md .verdict { display: inline-block; margin-bottom: .8em; padding: 3px 10px; border-radius: 99px; font: 600 13px var(--mono); }
+  .diff .add { color: var(--pass); background: var(--pass-bg); }
+  .diff .del { color: var(--changes); background: var(--changes-bg); }
+  .diff .hunk { color: var(--accent); }
+  .diff .file { font-weight: 600; }
+  .ship { max-width: 82ch; margin: 0 auto; padding: 14px 24px 28px; border-top: 1px solid var(--line); }
+  .ship h3 { margin: 0 0 8px; font: 600 13px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .ship label { display: flex; gap: 10px; align-items: flex-start; padding: 5px 0; cursor: pointer; }
+  .ship input { margin-top: 3px; width: 16px; height: 16px; flex: none; }
+  .btn { margin-top: 12px; padding: 8px 14px; border: 1px solid var(--ink); border-radius: 8px; background: var(--ink);
+    color: var(--surface); font: 600 13px var(--mono); cursor: pointer; }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+  .cmd { display: block; margin-top: 8px; padding: 8px 10px; border-radius: 6px; background: var(--pending-bg); font: 12px var(--mono); overflow-wrap: anywhere; }
+  .go { color: var(--accent); font: 600 12px var(--mono); }
+  /* job progress view (click a card): what happened and what's next, not the raw files */
+  .jv { display: grid; gap: 22px; padding: 18px 24px 28px; max-width: 900px; margin: 0 auto; }
+  .jv h2 { margin: 2px 0 4px; font-size: 1.25em; line-height: 1.3; }
+  .jv h3 { margin: 0 0 8px; font: 600 12px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .jv .meta a { color: var(--accent); }
+  .stepper { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; padding: 0; list-style: none; font: 12px var(--mono); color: var(--muted); }
+  .stepper li { display: flex; align-items: center; gap: 4px; }
+  .stepper li + li::before { content: ""; width: 12px; height: 1px; background: var(--line); }
+  .stepper span { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 99px; }
+  .stepper .now span { background: var(--pending-bg); color: var(--ink); font-weight: 600; }
+  .stepper i { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
+  .stepper .past i { background: var(--pass); }
+  .stepper .now i { background: var(--accent); }
+  .stepper .now.bad i { background: var(--human); }
+  .stepper .now.stuck i { background: var(--changes); }
+  .bar .sep { width: 1px; align-self: stretch; margin: 0 4px; background: var(--line); }
+  .jv ul.checks { margin: 0; padding-left: 1.2em; display: grid; gap: 4px; }
+  @media (max-width: 720px) { .stepper li + li::before { display: none; } .jv { padding: 14px 16px 24px; } }
+  .banner { padding: 10px 14px; border-radius: 8px; font-size: 13.5px; overflow-wrap: anywhere; }
+  .banner.bad { color: var(--human); background: var(--human-bg); }
+  .banner.warn { color: var(--changes); background: var(--changes-bg); }
+  .banner.info { color: var(--accent); background: var(--pending-bg); }
+  .next { display: grid; gap: 8px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 8px; }
+  .next p { margin: 0; }
+  .next .row2 { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .next .btn { margin: 0; }
+  .ghost { padding: 7px 12px; border: 1px solid var(--line); border-radius: 8px; background: none; color: inherit; font: 12px var(--mono); cursor: pointer; }
+  .ghost:hover { border-color: var(--muted); }
+  .rounds { display: grid; gap: 8px; }
+  .rnd { display: grid; gap: 6px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; }
+  .rnd b { font: 600 12px var(--mono); }
+  .rnd .facts { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+  .tl { display: grid; gap: 0; margin: 0; padding: 0 0 0 14px; list-style: none; border-left: 1px solid var(--line); }
+  .tl li { position: relative; display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 5px 0; font-size: 13px; }
+  .tl li::before { content: ""; position: absolute; left: -18px; top: 11px; width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
+  .tl li.back::before { background: var(--changes); }
+  .tl .when { color: var(--muted); font: 11px var(--mono); margin-left: auto; }
+  .tl .took { color: var(--muted); font: 11px var(--mono); }
+  .costs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .gt-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+  .gt { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .gt th, .gt td { padding: 8px 12px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+  .gt tr:last-child td { border-bottom: 0; }
+  .gt th:first-child, .gt td:first-child { text-align: left; }
+  .gt th { color: var(--muted); font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; }
+  .gt td b { font: 600 13px var(--mono); }
+  .gt td small { margin-left: 6px; color: var(--muted); font: 11px var(--mono); }
+  .gt tr.idle td:first-child { color: var(--changes); }
+  #gates > p { margin: 0; }
+  [hidden] { display: none !important; }
+  /* motion: one easing, nothing loops except the "running" pulse; reduced-motion users get none of it */
+  .col { --c: var(--muted); border-top: 2px solid color-mix(in srgb, var(--c) 55%, transparent); }
+  .col[data-stage="spec"] { --c: var(--accent); } .col[data-stage="build"] { --c: var(--purple); }
+  .col[data-stage="review"] { --c: var(--changes); } .col[data-stage="approve"], .col[data-stage="report"], .col[data-stage="done"] { --c: var(--pass); }
+  .col[data-stage="needs-human"], .col[data-stage="failed"] { --c: var(--human); }
+  .col.empty h2 { gap: 6px; letter-spacing: .03em; }
+  .col h2::before { content: ""; width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--c); }
+  .col h2 b { background: color-mix(in srgb, var(--c) 14%, var(--surface)); }
+  .card.enter { animation: cardIn .5s var(--ease) backwards; animation-delay: var(--d, 0ms); }
+  .running::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%;
+    background: var(--accent); vertical-align: 1px; animation: pulse 1.6s ease-in-out infinite; }
+  .stepper .now i { animation: pulse 1.6s ease-in-out infinite; }
+  .stepper .now.bad i, .stepper .now.stuck i { animation: none; }
+  .stepper span { transition: background .3s var(--ease); }
+  dialog[open] { animation: panelIn .35s var(--ease); }
+  dialog[open]::backdrop { animation: fade .3s ease; }
+  .jv > * { animation: panelIn .45s var(--ease) backwards; }
+  .jv > :nth-child(2) { animation-delay: 40ms; } .jv > :nth-child(3) { animation-delay: 80ms; } .jv > :nth-child(n+4) { animation-delay: 120ms; }
+  @keyframes cardIn { from { opacity: 0; transform: translateY(10px); } }
+  @keyframes panelIn { from { opacity: 0; transform: translateY(12px) scale(.985); } }
+  @keyframes fade { from { opacity: 0; } }
+  @keyframes pulse { 50% { opacity: .35; transform: scale(.8); } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<header><h1>factory</h1><span id="status">loading…</span>
+  <button id="power" type="button" aria-label="Stop the dashboard server">Stop server</button></header>
+<nav id="repos" aria-label="Repos" hidden></nav>
+<div id="stats" aria-label="Stats"></div>
+<nav class="tabs" id="tabbar">
+  <button data-view="board" aria-pressed="true">Board</button>
+  <button data-view="reviews" aria-pressed="false">Reviews</button>
+  <button data-view="backlog" aria-pressed="false">Backlog</button>
+  <button data-view="gates" aria-pressed="false">Gates</button>
+</nav>
+<main>
+  <div class="view" id="board"></div>
+  <div class="view list" id="reviews" hidden></div>
+  <div class="view list" id="backlog" hidden></div>
+  <div class="view list" id="gates" hidden></div>
+</main>
+<dialog id="viewer" aria-label="File viewer"><nav class="bar" id="tabs"></nav><div id="doc"></div></dialog>
+<script>
+// Board: a kanban, the pipeline left to right. The done column shows the newest DONE_CAP ("show all" for the rest);
+// failed gets a column only when a job failed. Report and needs-human wait on you, so they are tinted when not empty.
+const COLUMNS = [['intake', 'Intake'], ['spec', 'Spec'], ['build', 'Build'], ['review', 'Review'], ['approve', 'Approve'],
+  ['report', 'Report'], ['needs-human', 'Escalated'], ['failed', 'Failed'], ['done', 'Done']];
+const ATTN = ['needs-human', 'report', 'failed'];
+const DONE = ['shipped', 'cancelled'];
+const DONE_CAP = 8;
+let showAllDone = false;
+// uiux replaced ux + ui; older jobs still carry ux/ui keys, so reviewers are read from the data.
+const ALL_REVIEWERS = ['security', 'code', 'uiux', 'ux', 'ui'];
+const reviewersOf = (jobs) => ALL_REVIEWERS.filter((n) => jobs.some((j) =>
+  (j.rounds || []).some((r) => r.reviews && n in r.reviews) || (j.false_alarms && n in j.false_alarms)));
+const TERMINAL = ['report', 'shipped', 'needs-human'];
+const POLL_MS = 3000;
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = String(text);
+  return n;
+};
+
+async function text(path) {
+  try {
+    const res = await fetch(path, { cache: 'no-store' });
+    return res.ok ? res.text() : null;
+  } catch { return null; }
+}
+
+const pct = (num, den) => (den ? `${Math.round((num / den) * 100)}%` : '-');
+const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+const fmt = (n, digits = 1) => (n == null ? '-' : String(+n.toFixed(digits)));
+const ago = (iso) => {
+  const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
+  return s < 60 ? `${s}s` : s < 3600 ? `${Math.round(s / 60)}m` : s < 48 * 3600 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86400)}d`;
+};
+const ACTIVE = (j) => !['report', 'shipped', 'needs-human', 'failed', 'cancelled'].includes(j.stage);
+// Finished jobs: recorded minutes (or started→updated). Active jobs: started→now, so the clock keeps moving.
+const minutesOf = (j) => (j.minutes ? j.minutes
+  : !j.started ? null
+  : (Date.parse(ACTIVE(j) ? new Date().toISOString() : j.updated || j.started) - Date.parse(j.started)) / 60000);
+const dur = (m) => (m == null ? '-' : m < 60 ? `${Math.round(m)}m` : `${Math.floor(m / 60)}h ${Math.round(m % 60)}m`);
+const tok = (t) => (!t ? '-' : t >= 1e6 ? `${(t / 1e6).toFixed(1)}M` : `${Math.round(t / 1000)}k`);
+
+// Pure: board jobs + escaped.md text -> stats. Exposed on window for testing.
+function computeStats(jobs, escapedMd) {
+  const r1 = jobs.map((j) => j.rounds?.[0]?.reviews)
+    .filter((r) => r && Object.keys(r).length && Object.values(r).every((v) => v && v !== 'pending'));
+  const r1Pass = r1.filter((r) => Object.values(r).every((v) => v === 'PASS' || v === 'n/a')).length;
+  const withRounds = jobs.filter((j) => j.rounds?.length);
+  const terminal = jobs.filter((j) => TERMINAL.includes(j.stage));
+  const finished = jobs.filter((j) => j.stage === 'report' || j.stage === 'shipped');
+  // No finished job yet: average over every job so far (elapsed to now for active ones), labelled "so far".
+  const done = finished.length ? finished : jobs;
+  const soFar = !finished.length && jobs.length > 0;
+  const falseAlarm = {};
+  for (const n of reviewersOf(jobs)) {
+    const flagged = jobs.reduce((a, j) => a + (j.rounds || []).filter((r) => r.reviews?.[n] === 'CHANGES').length, 0);
+    const fa = jobs.reduce((a, j) => a + (j.false_alarms?.[n] || 0), 0);
+    falseAlarm[n] = { fa, flagged, rate: pct(fa, flagged) };
+  }
+  return {
+    firstRoundPass: pct(r1Pass, r1.length), firstRoundN: `${r1Pass}/${r1.length}`,
+    avgRounds: fmt(avg(withRounds.map((j) => j.rounds.length))),
+    escalation: pct(terminal.filter((j) => j.escalated).length, terminal.length),
+    escalationN: `${terminal.filter((j) => j.escalated).length}/${terminal.length}`,
+    falseAlarm,
+    escaped: (escapedMd || '').split('\n').filter((l) => /^- /.test(l)).length,
+    avgMinutes: fmt(avg(done.map(minutesOf).filter((m) => m != null)), 0),
+    avgTokens: fmt(avg(done.map((j) => j.tokens).filter((t) => t > 0)), 0),
+    soFar,
+  };
+}
+window.computeStats = computeStats;
+
+function renderStats(s) {
+  // [value, label, warn]: warn tints the number when it is past the target the factory aims for.
+  const tiles = [
+    [s.firstRoundPass, `first-round pass (${s.firstRoundN})`],
+    [s.avgRounds, 'avg rounds per job'],
+    [s.escalation, `escalated (${s.escalationN})`, parseInt(s.escalation, 10) > 25],
+    [s.avgMinutes === '-' ? '-' : dur(+s.avgMinutes), s.soFar ? 'avg time per job so far' : 'avg time per finished job'],
+    [s.avgTokens === '-' ? '-' : tok(+s.avgTokens), s.soFar ? 'avg cost units per job so far' : 'avg cost units per finished job'],
+    [s.escaped, s.escaped ? 'escaped bugs' : 'escaped bugs, none logged', s.escaped > 0],
+  ];
+  // false_alarms counts findings dropped or rejected; flagged counts rounds that came back CHANGES. Different units,
+  // so one tile lists the counts per reviewer and the CHANGES rounds sit in its tooltip, not a misleading ratio.
+  const fa = Object.entries(s.falseAlarm);
+  if (fa.length) tiles.push([fa.reduce((a, [, v]) => a + v.fa, 0), `false alarms: ${fa.filter(([, v]) => v.fa).map(([n, v]) => `${n} ${v.fa}`).join(', ') || 'none'}`, false,
+    fa.map(([n, v]) => `${n}: ${v.fa} findings dropped as wrong, ${v.flagged} rounds came back CHANGES`).join('\n')]);
+  $('stats').replaceChildren(...tiles.map(([v, label, warn, tip]) => {
+    const t = el('div', 'stat'); t.append(el('b', warn ? 'warn' : null, v), el('span', null, label));
+    if (tip) t.title = tip;
+    return t;
+  }));
+}
+
+const checkPairs = (c) => (typeof c === 'string'
+  ? [...c.matchAll(/(\S+?)=(\S+)/g)].map(([, k, v]) => [k, /^pass/i.test(v) ? 'pass' : /^fail/i.test(v) ? 'fail' : v])
+  : Object.entries(c || {}));
+
+function roundRow(r) {
+  const tag = { human: ' (you)', quick: ' (quick)', final: ' (final)' }[r.kind] || '';
+  const row = el('div', 'round', `r${r.n}${tag}`);
+  const revs = Object.entries(r.reviews || {});
+  if (revs.length && revs.every(([, v]) => v === 'skipped')) row.append(el('span', 'chip pending', 'no review'));
+  else for (const [n, v] of revs) {
+    row.append(el('span', `chip ${['PASS', 'CHANGES'].includes(v) ? v : 'pending'}`, v === 'n/a' ? `${n} n/a` : n));
+  }
+  if (r.flaky?.length) row.append(el('span', 'chip pending', `flaky ${r.flaky.length}`));
+  // checks is {lint:'pass'} but agents sometimes write "lint=pass test=fail": read both
+  const pairs = checkPairs(r.checks);
+  // All green collapses to one chip; otherwise only the checks that need a look are listed.
+  const ran = pairs.filter(([, v]) => v !== 'n/a');
+  if (ran.length && ran.every(([, v]) => v === 'pass')) row.append(el('span', 'chip pass', `checks ✓ ${ran.length}`));
+  else for (const [k, v] of ran.filter(([, v]) => v !== 'pass')) {
+    row.append(el('span', `chip ${v === 'fail' ? 'fail' : 'pending'}`, `${k} ${v === 'fail' ? '✗' : '?'}`));
+  }
+  // Agents sometimes write a sentence here; the chip shows the first number, the full text is on hover.
+  if (r.slopcheck != null) {
+    const chip = el('span', 'chip pending', `slop ${String(r.slopcheck).match(/-?\d+(\.\d+)?/)?.[0] ?? '?'}`);
+    chip.title = String(r.slopcheck);
+    row.append(chip);
+  }
+  return row;
+}
+
+// Same rule as `F health`, minus the lock (the page can't see it): unfinished and no board write for 2h.
+// `report` and `needs-human` idle that long are waiting on the user (their cards already say what to do); only the rest is stuck.
+const STUCK_MS = 2 * 3600e3;
+const WAITING = ['report', 'needs-human'];
+const idleOf = (j) => !['shipped', 'failed', 'cancelled'].includes(j.stage) && !!j.updated && Date.now() - Date.parse(j.updated) >= STUCK_MS;
+const stuckOf = (j) => idleOf(j) && !WAITING.includes(j.stage);
+
+const issueNo = (job) => Number.isInteger(job.issue?.number);
+
+const seenCards = new Set();  // a card animates in once, not on every poll re-render
+function card(job) {
+  const stuck = stuckOf(job);
+  const cls = (job.stage === 'needs-human' ? ' human' : job.stage === 'failed' ? ' failed' : '') + (stuck ? ' stuck' : '');
+  const c = el('button', `card${cls}`);
+  if (stuck) c.append(el('div', 'stuck-note', `idle ${ago(job.updated)}: no session on it? /factory resume or cancel it`));
+  const head = el('div', 'head');
+  const where = el('span', 'id');
+  if (multi()) where.append(el('span', 'repo', job._repo), ' ');
+  where.append(job.id);
+  if (job.worktree?.slug) where.append(' ', el('span', 'chip wt', `worktree ${job.worktree.slug}`));
+  if (issueNo(job)) where.append(' ', el('span', 'chip wt', `issue #${job.issue.number}`));
+  head.append(where, el('span', 'id', [dur(minutesOf(job)), job.tokens && tok(job.tokens)].filter(Boolean).join(', ')));
+  c.append(head, el('div', 'title', job.title || job.id));
+  if (job.running?.agent) c.append(el('div', 'running', `running ${job.running.agent}, ${job.running.since ? ago(job.running.since) : '?'}`));
+  // The latest round only; every round is in "all files".
+  const last = job.rounds?.[job.rounds.length - 1];
+  if (last) c.append(roundRow(last));
+  if (job.reason && ['needs-human', 'failed'].includes(job.stage)) c.append(el('div', 'reason', job.reason));
+  else if (job.override) c.append(el('div', 'reason', `override: ${job.override}`));
+  if (job.stage === 'report') c.append(el('div', 'go', `review report${job.human_checks?.length ? ', do your checks' : ''}, then ship`));
+  if (job.stage === 'needs-human') c.append(el('div', 'go', job.needs_info ? `answer on issue #${job.issue?.number}, then /factory run ${job.issue?.number}` : `read why${job.human_checks?.length ? ', do your checks' : ''}, then approve`));
+  const foot = el('div', 'foot');
+  const pr = job.ship?.pr_url?.match(/\/pull\/(\d+)/)?.[1];
+  foot.append(el('span', 'meta', job.ship?.commit ? `${String(job.ship.commit).slice(0, 7)}${pr ? ` PR #${pr}` : ''}` : job.branch || ''));
+  const bits = [job.human_checks?.length && `${job.human_checks.length} check${job.human_checks.length > 1 ? 's' : ''} for you`,
+    job.updated && `${ago(job.updated)} ago`].filter(Boolean);
+  foot.append(el('span', 'meta', bits.join(', ')));
+  c.append(foot);
+  // Cost by agent stays one hover away instead of a line on every card.
+  if (job.usage?.by_agent) c.title = Object.entries(job.usage.by_agent).map(([k, v]) => `${k} ${tok(v.units)}`).join('\n');
+  c.onclick = () => openJobView(job);
+  c.dataset.key = job._key;
+  if (!seenCards.has(job._key)) { seenCards.add(job._key); c.classList.add('enter'); c.style.setProperty('--d', `${(seenCards.size % 8) * 45}ms`); }
+  return c;
+}
+
+const needsYou = (j) => ATTN.includes(j.stage) || stuckOf(j);
+
+// A done job as a small card: title (opens its files), then PR link or commit, and age.
+function doneItem(job) {
+  const item = el('div', `mini${job.stage === 'cancelled' ? ' cancelled' : ''}`);
+  const t = el('button', 't');
+  if (multi()) t.append(el('span', 'repo', job._repo));
+  t.append(el('span', 'title', job.title || job.id), el('span', 'id', job.id));
+  if (job.worktree?.slug) t.append(el('span', 'chip wt', 'worktree'));
+  if (issueNo(job)) t.append(el('span', 'chip wt', `#${job.issue.number}`));
+  t.onclick = () => openJobView(job);
+  t.dataset.key = job._key;
+  t.title = [dur(minutesOf(job)), job.tokens && tok(job.tokens)].filter(Boolean).join(', ');
+  const url = job.ship?.pr_url, pr = url?.match(/^https:\/\/github\.com\/[^\s]+\/pull\/(\d+)/)?.[1];
+  let ship;
+  if (pr) { ship = el('a', null, `PR #${pr}`); ship.href = url; ship.target = '_blank'; ship.rel = 'noopener'; }
+  else ship = el('span', 'meta', job.stage === 'cancelled' ? 'cancelled' : job.ship?.commit ? String(job.ship.commit).slice(0, 7) : '');
+  const foot = el('div', 'foot'); foot.append(ship, el('span', 'meta', job.updated ? `${ago(job.updated)} ago` : ''));
+  item.append(t, foot);
+  return item;
+}
+
+function renderBoard(jobs) {
+  if (!jobs.length) {
+    $('board').style.gridTemplateColumns = '';
+    $('board').replaceChildren(el('div', 'calm', 'No jobs yet. Start one with /factory <feature> in a repo.'));
+    return;
+  }
+  const newest = (a, b) => Date.parse(b.updated || 0) - Date.parse(a.updated || 0);
+  const colOf = (j) => (DONE.includes(j.stage) ? 'done' : j.stage);
+  const cols = COLUMNS.map(([key, label]) => [key, label, jobs.filter((j) => colOf(j) === key).sort(newest)])
+    .filter(([key, , mine]) => key !== 'failed' || mine.length);
+  // a column with jobs gets real width; an empty one stays slim so the whole pipeline fits on screen
+  $('board').style.gridTemplateColumns = cols.map(([, , mine]) => (mine.length ? 'minmax(260px, 1fr)' : 'minmax(136px, 160px)')).join(' ');
+  $('board').replaceChildren(...cols.map(([key, label, mine]) => {
+    const col = el('section', `col${ATTN.includes(key) && mine.length ? ' attn' : ''}${mine.length ? '' : ' empty'}${key === 'done' ? ' done-col' : ''}`);
+    col.dataset.stage = key;
+    const h = el('h2', null, label); h.append(el('b', null, mine.length));
+    col.append(h);
+    if (key !== 'done') { col.append(...mine.map(card)); return col; }
+    col.append(...mine.slice(0, showAllDone ? Infinity : DONE_CAP).map(doneItem));
+    if (mine.length > DONE_CAP) {
+      const more = el('button', 'more', showAllDone ? 'show fewer' : `show all ${mine.length}`);
+      // the board re-renders, so put keyboard focus back on the new toggle
+      more.onclick = () => { showAllDone = !showAllDone; renderBoard(jobs); $('board').querySelector('.more')?.focus(); };
+      col.append(more);
+    }
+    return col;
+  }));
+}
+
+// Markdown -> DOM. Every node is built with createElement + textContent; file content is never
+// parsed as HTML, so a <script> in a job file stays text. Covers what the agents write:
+// headings, paragraphs, lists (incl. task boxes), tables, code fences, quotes, rules, inline code/bold/italic/links.
+const INLINE = /(`[^`]+`)|\*\*(.+?)\*\*|(?<![\w*])\*([^*\s][^*]*?)\*(?![\w*])|\[([^\]]+)\]\(([^)\s]+)\)/g;
+function inline(parent, s) {
+  let last = 0;
+  for (const m of s.matchAll(INLINE)) {
+    if (m.index > last) parent.append(s.slice(last, m.index));
+    if (m[1]) parent.append(el('code', null, m[1].slice(1, -1)));
+    else if (m[2] != null) inline(parent.appendChild(el('strong')), m[2]);
+    else if (m[3] != null) inline(parent.appendChild(el('em')), m[3]);
+    else {
+      const href = m[5];
+      let safe = false;  // resolve it the way the browser will: `\x01javascript:` and friends end up as javascript:
+      try { safe = /^https?:$/.test(new URL(href, location.href).protocol); } catch { /* not a URL */ }
+      if (safe) {
+        const a = el('a', null, m[4]); a.href = href; a.target = '_blank'; a.rel = 'noopener'; parent.append(a);
+      } else parent.append(m[0]);
+    }
+    last = m.index + m[0].length;
+  }
+  if (last < s.length) parent.append(s.slice(last));
+  return parent;
+}
+
+const BLOCK_START = /^(#{1,6}\s|```|>|\s*([-*+]|\d+\.)\s|\|)|^(-{3,}|\*{3,})\s*$/;
+const cells = (row) => row.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+
+function renderMarkdown(src) {
+  const root = el('div', 'md');
+  const lines = src.replace(/\r\n?/g, '\n').split('\n');
+  const first = lines.find((l) => l.trim());
+  const verdict = first?.match(/^(VERDICT:\s*(PASS|CHANGES)|APPROVE|ESCALATE)\b/);
+  if (verdict) root.append(el('div', `verdict ${/PASS|APPROVE/.test(verdict[0]) ? 'PASS' : 'CHANGES'}`, first.trim()));
+  for (let i = verdict ? lines.indexOf(first) + 1 : 0; i < lines.length;) {
+    const line = lines[i];
+    if (!line.trim()) { i++; continue; }
+    if (/^```/.test(line)) {
+      const body = [];
+      for (i++; i < lines.length && !/^```/.test(lines[i]); i++) body.push(lines[i]);
+      i++;
+      root.append(el('pre').appendChild(el('code', null, body.join('\n'))).parentNode);
+      continue;
+    }
+    const h = line.match(/^(#{1,6})\s+(.*)$/);
+    if (h) { root.append(inline(el(`h${Math.min(h[1].length, 4)}`), h[2])); i++; continue; }
+    if (/^(-{3,}|\*{3,})\s*$/.test(line)) { root.append(el('hr')); i++; continue; }
+    if (/^\|/.test(line) && /^\|?\s*:?-{2,}/.test(lines[i + 1] || '')) {
+      const table = el('table'); const head = table.appendChild(el('thead')).appendChild(el('tr'));
+      cells(line).forEach((c) => head.append(inline(el('th'), c)));
+      const body = table.appendChild(el('tbody'));
+      for (i += 2; i < lines.length && /^\|/.test(lines[i]); i++) {
+        const tr = body.appendChild(el('tr')); cells(lines[i]).forEach((c) => tr.append(inline(el('td'), c)));
+      }
+      root.append(table); continue;
+    }
+    if (/^>/.test(line)) {
+      const q = [];
+      for (; i < lines.length && /^>/.test(lines[i]); i++) q.push(lines[i].replace(/^>\s?/, ''));
+      root.append(inline(el('blockquote'), q.join(' '))); continue;
+    }
+    const li = line.match(/^(\s*)([-*+]|\d+\.)\s+(.*)$/);
+    if (li) {
+      const list = el(/\d/.test(li[2]) ? 'ol' : 'ul');
+      while (i < lines.length) {
+        const m = lines[i].match(/^(\s*)([-*+]|\d+\.)\s+(.*)$/);
+        if (!m) {
+          // indented continuation line belongs to the previous item
+          if (/^\s{2,}\S/.test(lines[i]) && list.lastChild) { list.lastChild.append(' '); inline(list.lastChild, lines[i].trim()); i++; continue; }
+          break;
+        }
+        const item = el('li');
+        if (m[1].length >= 2) item.style.marginLeft = `${Math.min(m[1].length, 8) * 0.6}em`;
+        const task = m[3].match(/^\[( |x)\]\s+(.*)$/i);
+        if (task) { item.className = 'task'; item.append(task[1].trim() ? '☑ ' : '☐ '); inline(item, task[2]); }
+        else inline(item, m[3]);
+        list.append(item); i++;
+      }
+      root.append(list); continue;
+    }
+    const para = [];
+    for (; i < lines.length && lines[i].trim() && (para.length === 0 || !BLOCK_START.test(lines[i])); i++) para.push(lines[i].trim());
+    root.append(inline(el('p'), para.join(' ')));
+  }
+  return root;
+}
+
+function renderDiff(src) {
+  const pre = el('pre', 'diff');
+  for (const l of src.split('\n')) {
+    const cls = /^(\+\+\+|---|diff )/.test(l) ? 'file' : l[0] === '+' ? 'add' : l[0] === '-' ? 'del' : l.startsWith('@@') ? 'hunk' : null;
+    pre.append(el('span', cls, l), '\n');
+  }
+  return pre;
+}
+
+// A folder (path ends in /) is a shots folder: its listing becomes a gallery, videos first. Only href strings are read.
+// With `steps` (uiux.md's Walkthrough lines), each step shows the screenshot it cites, e.g. "(uiux-step-2.png)".
+function renderShots(dir, listing, steps = '') {
+  const names = [...new DOMParser().parseFromString(listing || '', 'text/html').querySelectorAll('a[href]')]
+    .map((a) => a.getAttribute('href')).filter((h) => /\.(png|jpe?g|webp|webm|mp4)$/i.test(h))
+    .sort((a, b) => /\.(webm|mp4)$/i.test(b) - /\.(webm|mp4)$/i.test(a) || a.localeCompare(b));
+  const figure = (h, caption) => {
+    const fig = el('figure');
+    if (/\.(webm|mp4)$/i.test(h)) {
+      const v = el('video'); v.controls = true; v.preload = 'metadata'; v.src = dir + h; fig.append(v);
+    } else {  // a link, so a small screenshot opens full size
+      const a = el('a'); a.href = dir + h; a.target = '_blank'; a.rel = 'noopener';
+      const img = el('img'); img.loading = 'lazy'; img.alt = caption; img.src = dir + h;
+      a.append(img); fig.append(a);
+    }
+    fig.append(el('figcaption', null, caption));
+    return fig;
+  };
+  const root = el('div', 'shots');
+  const used = new Set();
+  const lines = steps.split('\n').map((l) => l.match(/^\s*\d+\.\s+(.*)$/)?.[1]).filter(Boolean);
+  if (lines.length) {
+    root.append(el('h2', null, 'How to get there'));
+    const ol = el('ol', 'steps');
+    for (const line of lines) {
+      const li = el('li', null, line);
+      const shot = names.find((h) => line.includes(`(${decodeURIComponent(h)})`));
+      if (shot) { used.add(shot); li.append(figure(shot, decodeURIComponent(shot))); }
+      ol.append(li);
+    }
+    root.append(ol);
+  }
+  const rest = names.filter((h) => !used.has(h));
+  if (rest.length && lines.length) root.append(el('h2', null, 'Recording and screenshots'));
+  rest.forEach((h) => root.append(figure(h, decodeURIComponent(h))));
+  if (!lines.length && !names.length) return el('pre', null, 'No screenshots in this folder.');
+  return root;
+}
+
+const renderDoc = (path, src) => (src == null ? el('pre', null, 'No files yet.')
+  : path.endsWith('/') ? renderShots(path, src)
+  : /\.md$/.test(path) ? renderMarkdown(src) : /\.(patch|diff)$/.test(path) ? renderDiff(src) : el('pre', null, src));
+window.renderMarkdown = renderMarkdown;
+
+async function openFiles(base, paths, lead = []) {
+  const found = (await Promise.all(paths.map(async (p) => [p, await text(`${base}/${p}`)]))).filter(([, t]) => t != null);
+  const show = (i) => {
+    $('doc').replaceChildren(renderDoc(found[i] ? `${base}/${found[i][0]}` : '', found[i]?.[1] ?? null));
+    $('doc').scrollTop = 0;
+    [...$('tabs').querySelectorAll('[data-i]')].forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.i == i)));
+  };
+  const close = closeBtn();
+  $('tabs').replaceChildren(...lead, ...(lead.length ? [el('span', 'sep')] : []), ...found.map(([p], i) => {
+    const b = el('button', null, p); b.dataset.i = i; b.onclick = () => show(i); return b;
+  }), close);
+  show(found.length - 1);
+  openViewer();
+}
+
+// The viewer gives focus back to whatever opened it (a card, a row), so a keyboard user carries on from there.
+let opener = null;
+let openerKey = null;
+const openViewer = () => {
+  if (!$('viewer').open) { opener = document.activeElement; openerKey = opener?.closest?.('[data-key]')?.dataset.key ?? null; }
+  $('viewer').showModal();
+};
+// the board may have re-rendered while the dialog was open, so find the card again by its job key
+$('viewer').addEventListener('close', () => {
+  const back = opener?.isConnected ? opener : openerKey && [...document.querySelectorAll('[data-key]')].find((n) => n.dataset.key === openerKey);
+  back?.focus(); opener = openerKey = null;
+});
+
+const store = {
+  get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode: ticks just don't persist */ } },
+};
+
+// The report as a popup, then the hand checks as a checklist, then "Done". A static page can't run commands,
+// so Done enables and copies the ship command; the console (later) will run it with one click.
+// A needs-human job gets the same panel: decision.md instead of the report, a reason box, and `/factory approve`.
+async function openReport(job) {
+  const held = job.stage === 'needs-human';
+  const base = job._base;
+  const [md, steps, map] = await Promise.all([text(`${base}/${held ? 'decision.md' : 'report.md'}`), text(`${base}/handchecks.md`),
+    fetch(`${base}/walkthrough.html`, { method: 'HEAD', cache: 'no-store' }).then((r) => r.ok, () => false)]);
+  const checks = job.human_checks || [];
+  const afterMerge = /^##\s+After merge\b/im.test(steps || '');
+  const key = `fc:${job._key}:ticks`;
+  let ticks = [];
+  try { ticks = JSON.parse(store.get(key) || '[]'); } catch { ticks = []; }
+  const close = closeBtn();
+  // The UI review's recorded walk and screenshots: the last round uiux actually reviewed.
+  const ui = (job.rounds || []).map((r, i) => [r.reviews?.uiux, i + 1]).filter(([v]) => v && v !== 'skipped').pop()?.[1];
+  // One view: the reviewer's steps above its video and screenshots, so the user can follow along.
+  const walk = el('button', null, 'UI walkthrough');
+  walk.onclick = async () => {
+    const dir = `${base}/rounds/${ui}/`;
+    const [md, listing] = await Promise.all([text(`${dir}uiux.md`), text(`${dir}shots/`)]);
+    const steps = md?.split(/^## Walkthrough\s*$/m)[1]?.split(/^(?:## |False alarms)/m)[0].trim();
+    const back = el('button', null, 'back to report'); back.onclick = () => openReport(job);
+    $('tabs').replaceChildren(el('span', 'meta', `UI walkthrough · round ${ui}`), back, close);
+    $('doc').replaceChildren(
+      ...(steps ? [] : [el('div', 'reason walk-empty', 'No walkthrough steps this round: uiux.md has no "## Walkthrough" section (in code-only mode the reviewer opens no browser).')]),
+      steps || listing ? renderShots(`${dir}shots/`, listing, steps || '') : el('pre', null, 'No video or screenshots for this round.'));
+    $('doc').scrollTop = 0;
+  };
+  // The change map (stages/report.md, M/L jobs): the walkthrough skill's page, served sandboxed by fctl serve.
+  const arch = el('button', null, 'Architecture map ↗');
+  arch.setAttribute('aria-label', 'Architecture map (opens in a new tab)');
+  arch.onclick = () => {
+    const w = window.open(`${base}/walkthrough.html`, '_blank');
+    if (w) w.opener = null; else arch.textContent = 'Pop-up blocked: allow pop-ups for this page';
+  };
+  $('tabs').replaceChildren(...jobTabs(job, 'report'), ...(ui ? [walk] : []), ...(map ? [arch] : []), close);
+  const panel = el('div', 'ship');
+  const status = el('div', 'meta');
+  const btn = el('button', 'btn', held ? 'Approve: copy command' : 'Done: copy ship command');
+  const cmd = el('code', 'cmd');
+  const whyKey = `fc:${job._key}:why`;
+  const why = el('input'); why.type = 'text'; why.value = store.get(whyKey) || 'hand checks done, accepting the escalation';
+  why.style.cssText = 'width:100%;margin:6px 0;padding:6px;font:inherit;box-sizing:border-box';
+  const reason = () => why.value.replace(/\s+/g, ' ').trim();
+  const refresh = () => {
+    const done = checks.every((_, i) => ticks.includes(i));
+    status.textContent = checks.length ? `${checks.filter((_, i) => ticks.includes(i)).length}/${checks.length} of your checks done`
+      : held ? 'Nothing to tick. Read why it stopped, then Approve.'
+      : `Nothing to tick: Claude verified the rest (see above).${afterMerge ? ' Read the After merge steps, then Done.' : ''}`;
+    btn.disabled = !done || (held && !reason());
+    cmd.textContent = held ? `/factory approve ${job.id} ${reason()}` : `/factory ship ${job.id}${checks.length && done ? ' --checks-done' : ''}`;
+  };
+  why.oninput = () => { store.set(whyKey, why.value); refresh(); };
+  if (checks.length) panel.append(el('h3', null, 'Checks for you'));
+  checks.forEach((c, i) => {
+    const box = el('input'); box.type = 'checkbox'; box.checked = ticks.includes(i);
+    box.onchange = () => { ticks = box.checked ? [...new Set([...ticks, i])] : ticks.filter((x) => x !== i); store.set(key, JSON.stringify(ticks)); refresh(); };
+    const label = el('label'); label.append(box, el('span', null, c)); panel.append(label);
+  });
+  btn.onclick = async () => {
+    try { await navigator.clipboard.writeText(cmd.textContent); btn.textContent = `Copied. Paste it in Claude Code${job._repo ? ` in ${job._repo}` : ''}`; }
+    catch { btn.textContent = 'Copy the command below into the terminal'; }
+  };
+  if (held) panel.append(el('div', 'meta', 'Your reason is recorded in the report (who accepted the escalation and why). Edit it:'), why);
+  panel.append(status, btn, cmd);
+  if (held) panel.append(el('div', 'meta', `Paste in Claude Code${job._repo ? ` in ${job._repo}` : ''}. The job moves to report; open it again, then Done gives the ship command (ticks are kept).`));
+  refresh();
+  $('doc').replaceChildren(
+    ...(held && job.reason ? [el('div', 'reason', `Why it stopped: ${job.reason}`)] : []),
+    md ? renderMarkdown(md) : el('pre', null, `${held ? 'decision' : 'report'}.md is not written yet.`),
+    ...(steps ? [renderMarkdown(steps)]
+      : checks.length || held ? [el('div', 'reason', `No step-by-step instructions were written for this job. Paste /factory handchecks ${job.id} in Claude Code${job._repo ? ` in ${job._repo}` : ''} to have them written, then reopen this card.`)]
+      : []),
+    panel);
+  $('doc').scrollTop = 0;
+  openViewer();
+  focusTab();
+}
+
+// Click a job: its progress, not its files. Header, the stage stepper, what's next (with the command to paste), each
+// round's reviews and checks in words, the stage timeline and cost by agent. Report and all files are one click away.
+const FLOW = [['intake', 'Intake'], ['spec', 'Spec'], ['build', 'Build'], ['review', 'Review'], ['approve', 'Approve'],
+  ['report', 'Report'], ['shipped', 'Shipped']];
+const VERDICT = { PASS: '✓ passed', CHANGES: '✗ asked for changes', 'n/a': 'not needed', skipped: 'skipped' };
+const prUrl = (job) => (/^https:\/\/github\.com\/[^\s]+\/pull\/\d+$/.test(job.ship?.pr_url || '') ? job.ship.pr_url : null);
+function prLink(job, cls) {
+  const url = prUrl(job);
+  if (!url) return null;
+  const a = el('a', cls, `PR #${url.split('/').pop()}`); a.href = url; a.target = '_blank'; a.rel = 'noopener';
+  return a;
+}
+const closeBtn = () => { const b = el('button', 'close', 'close'); b.onclick = () => $('viewer').close(); return b; };
+
+// The same three tabs on every view of a job, the current one pressed and focused (the old buttons are replaced, so
+// focus would otherwise drop to the page behind the dialog).
+function jobTabs(job, current) {
+  const tab = (key, label, go) => {
+    const b = el('button', null, label); b.dataset.tab = key;
+    b.setAttribute('aria-pressed', String(key === current));
+    b.onclick = go;
+    return b;
+  };
+  return [tab('progress', 'Progress', () => openJobView(job)),
+    ...(['report', 'needs-human', 'shipped'].includes(job.stage) ? [tab('report', job.stage === 'needs-human' ? 'Decision' : 'Report', () => openReport(job))] : []),
+    tab('files', 'All files', () => openJob(job))];
+}
+const focusTab = () => $('tabs').querySelector('[data-tab][aria-pressed="true"]')?.focus();
+
+function copyButton(cmd, label) {
+  const b = el('button', 'btn', label);
+  b.onclick = async () => {
+    try { await navigator.clipboard.writeText(cmd); b.textContent = 'Copied'; } catch { b.textContent = 'Select the command and copy it'; }
+    setTimeout(() => { b.textContent = label; }, 2000);
+  };
+  return b;
+}
+
+function nextStep(job) {
+  const box = el('section', 'next');
+  const where = job._repo ? ` in Claude Code in ${job._repo}` : ' in Claude Code';
+  const cmdLine = (cmd, label) => { const r = el('div', 'row2'); r.append(copyButton(cmd, label), el('code', 'cmd', cmd)); return r; };
+  const say = (t) => box.append(el('p', null, t));
+  const checks = job.human_checks?.length ? `, do your ${job.human_checks.length} check${job.human_checks.length > 1 ? 's' : ''}` : '';
+  if (job.stage === 'needs-human' && job.needs_info) say(`It needs answers on issue #${job.issue?.number}. Answer there, then run /factory run ${job.issue?.number} (or cancel it${where}).`);
+  else if (job.stage === 'needs-human') say(`The approver stopped and wants you to decide. Open the Decision tab: read why${checks}, then approve.`);
+  else if (job.stage === 'report') say(`Done and verified. Open the Report tab: read it${checks}, then ship.`);
+  else if (job.stage === 'shipped') {
+    const st = String(job.ship?.status || ''), merged = /^merged/i.test(st), link = prLink(job, 'ghost');
+    say(link ? (merged ? `Merged as ${link.textContent}. Nothing left to do.` : `Shipped as ${link.textContent}. The merge is yours on GitHub.`)
+      : `Shipped${job.ship?.commit ? ` as ${String(job.ship.commit).slice(0, 7)}` : ''}. Nothing left to do.`);
+    if (st && !merged) box.append(el('div', 'meta', st.slice(0, 200)));
+    if (link) { const r = el('div', 'row2'); r.append(link); box.append(r); }
+  } else if (job.stage === 'cancelled') say('Cancelled. Nothing to do.');
+  else if (job.stage === 'failed') {
+    say(`It failed (${job.reason ? 'reason above' : 'no reason recorded'}). Rework it or cancel it${where}:`);
+    box.append(cmdLine(`/factory rework ${job.id} --quick`, 'Copy rework'), cmdLine(`/factory cancel ${job.id}`, 'Copy cancel'));
+  } else if (stuckOf(job)) {
+    say(`No session has moved it for ${ago(job.updated)}. Resume it or cancel it${where}:`);
+    box.append(cmdLine(`/factory resume ${job.id}`, 'Copy resume'), cmdLine(`/factory cancel ${job.id}`, 'Copy cancel'));
+  } else say(job.stage === 'intake' ? 'Waiting on your answers to the intake questions in its Claude Code session.'
+    : 'The factory is working on it. Nothing for you yet; it moves to Report when done.');
+  worktreeRows(job, box, cmdLine, say);
+  const iu = job.issue?.url;  // from the issue's own URL only: a link on the card itself would nest inside its button
+  if (issueNo(job) && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/\d+$/.test(iu || '')) {
+    const row = el('div', 'row2'), a = el('a', null, `Issue #${job.issue.number}`);
+    a.href = iu; a.target = '_blank'; a.rel = 'noopener';
+    row.append(a); box.append(row);
+  }
+  return box;
+}
+
+// A job that ran in a second checkout (/factory wt): say so, and offer the two commands as copy buttons like the others. The
+// page only copies text; the drop command refuses itself unless the PR is merged (or every commit is on origin) and nothing is open.
+function worktreeRows(job, box, cmdLine, say) {
+  const w = job.worktree;
+  if (!w?.slug || !/^[a-z0-9-]+$/.test(w.slug)) return;
+  const finished = ['shipped', 'cancelled', 'failed'].includes(job.stage);
+  say(finished ? `This job ran in the worktree "${w.slug}". Once you are done with it, remove the worktree (the command refuses if anything could be lost):`
+    : `This job runs in the worktree "${w.slug}", a separate folder from your main checkout:`);
+  if (/^[\w./~ -]+$/.test(w.path || '')) box.append(cmdLine(`cd '${w.path}' && claude`, 'Copy open worktree'));
+  if (finished) box.append(cmdLine(`/factory wt drop ${w.slug}`, 'Copy drop worktree'));
+}
+
+function roundBox(r) {
+  const box = el('div', 'rnd');
+  const kind = { human: 'your round', quick: 'quick rework', final: 'final' }[r.kind] || '';
+  box.append(el('b', null, `Round ${r.n}${kind ? ` · ${kind}` : ''}`));
+  const revs = Object.entries(r.reviews || {});
+  if (revs.length) {
+    const line = el('div', 'round');
+    for (const [n, v] of revs) line.append(el('span', `chip ${['PASS', 'CHANGES'].includes(v) ? v : 'pending'}`, `${n} ${VERDICT[v] || v}`));
+    box.append(line);
+  }
+  const ran = checkPairs(r.checks).filter(([, v]) => v !== 'n/a');
+  const raw = typeof r.checks === 'string' && !ran.length ? r.checks.slice(0, 120) : '';  // e.g. a bare "pass"
+  const flaky = Array.isArray(r.flaky) ? (r.flaky.length ? `${r.flaky.length} flaky test${r.flaky.length > 1 ? 's' : ''}` : '')
+    : r.flaky ? `flaky: ${String(r.flaky).slice(0, 120)}` : '';  // older rounds wrote a sentence here
+  const facts = [ran.length ? `checks: ${ran.map(([k, v]) => `${k} ${v === 'pass' ? '✓' : v === 'fail' ? '✗' : v}`).join(', ')}` : raw ? `checks: ${raw}` : '',
+    flaky, r.slopcheck != null ? `slopcheck: ${String(r.slopcheck).slice(0, 120)}` : ''].filter(Boolean);
+  if (facts.length) box.append(el('div', 'facts', facts.join(' · ')));
+  return box;
+}
+
+// Many rounds: say how the last one went, show the last two, fold the rest.
+function rounds(job) {
+  const rs = el('div', 'rounds'), all = job.rounds;
+  if (all.length > 3) {
+    const v = Object.values(all[all.length - 1].reviews || {});
+    rs.append(el('div', 'meta', `${all.length} rounds; the last one ${v.length && v.every((x) => x !== 'CHANGES') ? 'passed every review' : 'still had changes asked'}.`));
+    const d = el('details'); d.append(el('summary', 'meta', `${all.length - 2} earlier rounds`), ...all.slice(0, -2).map(roundBox));
+    d.style.display = 'grid'; d.style.gap = '8px';
+    rs.append(d, ...all.slice(-2).map(roundBox));
+  } else rs.append(...all.map(roundBox));
+  return rs;
+}
+
+function timeline(job) {
+  const log = (job.stage_log || []).filter((e) => !Number.isNaN(Date.parse(e.at)));
+  if (!log.length) return null;
+  const ol = el('ol', 'tl');
+  const seen = new Set();
+  log.forEach((e, i) => {
+    const next = log[i + 1]?.at || (ACTIVE(job) ? new Date().toISOString() : null);
+    const back = seen.has(e.stage);  // a stage seen again: review asked for changes, so build and review ran once more
+    seen.add(e.stage);
+    const li = el('li', back ? 'back' : null);
+    const label = (FLOW.find(([k]) => k === e.stage)?.[1]) || (e.stage === 'needs-human' ? 'Escalated' : e.stage);
+    li.append(el('span', null, back ? `${label} (${e.stage === 'build' ? 'fixing review findings' : 'again'})` : label));
+    if (next) li.append(el('span', 'took', dur((Date.parse(next) - Date.parse(e.at)) / 60000)));
+    li.append(el('span', 'when', new Date(e.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })));
+    ol.append(li);
+  });
+  return ol;
+}
+
+function openJobView(job) {
+  $('tabs').replaceChildren(...jobTabs(job, 'progress'), closeBtn());
+  const v = el('div', 'jv');
+  const head = el('div');
+  const meta = el('div', 'meta', [job._repo, job.id, job.branch || job.ship?.branch, dur(minutesOf(job)), job.tokens ? `${tok(job.tokens)} units` : ''].filter((x) => x && x !== '-').join(' · '));
+  const link = prLink(job);
+  if (link) meta.append(' · ', link);
+  head.append(el('h2', null, job.title || job.id), meta);
+  v.append(head);
+
+  // failed and cancelled sit where they stopped: the last logged stage on the flow (an escalation counts as approve)
+  const onFlow = (st) => (st === 'needs-human' ? 'approve' : st);
+  const stoppedAt = [...(job.stage_log || [])].reverse().map((e) => onFlow(e.stage)).find((st) => FLOW.some(([k]) => k === st));
+  const at = ['failed', 'cancelled'].includes(job.stage) ? stoppedAt : onFlow(job.stage);
+  const idx = FLOW.findIndex(([k]) => k === at);
+  const tone = ['needs-human', 'failed'].includes(job.stage) ? ' bad' : stuckOf(job) ? ' stuck' : '';
+  const steps = el('ol', 'stepper'); steps.setAttribute('aria-label', 'Progress');
+  FLOW.forEach(([k, label], i) => {
+    const done = job.stage === 'shipped' ? i <= idx : i < idx;
+    const li = el('li', done ? 'past' : i === idx ? `now${tone}` : null);
+    if (i === idx && job.stage !== 'shipped') li.setAttribute('aria-current', 'step');
+    const sp = el('span'); sp.append(el('i'), job.stage === 'needs-human' && k === 'approve' ? 'Escalated' : label); li.append(sp);
+    steps.append(li);
+  });
+  if (['failed', 'cancelled'].includes(job.stage)) steps.append(el('li', null, job.stage));
+  v.append(steps);
+
+  if (job.reason && ['needs-human', 'failed'].includes(job.stage)) v.append(el('div', 'banner bad', `Why it stopped: ${job.reason}`));
+  if (job.running?.agent) v.append(el('div', 'banner info', `Working now: ${job.running.agent}, for ${job.running.since ? ago(job.running.since) : '?'}`));
+  if (job.override) v.append(el('div', 'banner info', `Override: ${job.override}`));
+
+  const sec = (title, ...body) => { const s = el('section'); s.append(el('h3', null, title), ...body); return s; };
+  v.append(sec("What's next", nextStep(job)));
+  if (job.rounds?.length) v.append(sec(`Rounds (${job.rounds.length})`, rounds(job)));
+  const tl = timeline(job);
+  if (tl) v.append(sec('Timeline', tl));
+  const by = Object.entries(job.usage?.by_agent || {}).filter(([, x]) => x.units > 0).sort((a, b) => b[1].units - a[1].units);
+  if (by.length) { const c = el('div', 'costs'); by.forEach(([k, x]) => c.append(el('span', 'chip pending', `${k} ${tok(x.units)}`))); v.append(sec('Cost by agent', c)); }
+  if (job.human_checks?.length && !['report', 'needs-human'].includes(job.stage)) {
+    const ul = el('ul', 'checks'); job.human_checks.forEach((c) => ul.append(el('li', null, c)));
+    v.append(sec('Hand checks', ul));
+  }
+  $('doc').replaceChildren(v);
+  $('doc').scrollTop = 0;
+  openViewer();
+  focusTab();
+}
+
+function openJob(job) {
+  const paths = ['feature.md', 'baseline.md', 'spec.md'];
+  const n = Math.max(job.round || 0, job.rounds?.length || 0);
+  paths.push('preflight.md', ...Array.from({ length: Math.max(job.spec_version || 0, 3) }, (_, i) => `spec.v${i + 1}.md`));
+  for (let r = 1; r <= n; r++) paths.push(...['human.md', 'build.md', 'diff.patch', 'delta.patch', ...ALL_REVIEWERS.map((x) => `${x}.md`), 'shots/'].map((f) => `rounds/${r}/${f}`));
+  paths.push('decision.md', 'report.md');
+  openFiles(job._base, paths, jobTabs(job, 'files')).then(focusTab);
+}
+
+// Every factory repo the server knows (repos.json, this repo first, each served under r/<name>/). An older server has
+// no repos.json, so the page shows this repo alone, as before.
+let repoList = null, nBoards = 0;
+let scope = store.get('fc:scope') || 'all';
+const multi = () => nBoards > 1 && scope === 'all';
+
+async function load() {
+  if (!repoList) {
+    const list = JSON.parse((await text('repos.json')) || 'null')?.repos;
+    repoList = list?.length ? list.map(({ name }) => ({ name, prefix: `r/${encodeURIComponent(name)}/` })) : [{ name: '', prefix: '' }];
+  }
+  const boards = await Promise.all(repoList.map(async (r) => {
+    const raw = await text(`${r.prefix}board.json`);
+    let board = null;
+    try { board = JSON.parse(raw); } catch { /* half-written board.json: skip this repo this poll, keep the others */ }
+    if (!board) return null;  // also a repo with project.md but no jobs yet
+    let old = [];  // entries `F archive` moved out of board.json: the Done column and the stats still count them
+    try { old = JSON.parse((await text(`${r.prefix}board.archive.json`)) || 'null')?.jobs || []; } catch { /* unreadable archive: show the live board */ }
+    const jobs = [...(board.jobs || []), ...old].map((j) => ({ ...j, _repo: r.name, _key: r.name ? `${r.name}/${j.id}` : j.id,
+      _base: `${r.prefix}jobs/${encodeURIComponent(j.id)}` }));
+    return { ...r, jobs, escaped: await text(`${r.prefix}escaped.md`) };
+  }));
+  return boards.filter(Boolean);
+}
+
+function renderRepos(boards) {
+  $('repos').hidden = boards.length < 2;
+  if (boards.length < 2) return;
+  const pick = (name) => async () => {
+    scope = name; store.set('fc:scope', name); showAllDone = false;
+    await render();  // the buttons are rebuilt, so put focus back on the one just clicked
+    $('repos').querySelector('[aria-pressed="true"]')?.focus();
+  };
+  const btn = (label, name, jobs) => {
+    const b = el('button', null, label); b.type = 'button';
+    b.setAttribute('aria-pressed', String(scope === name));
+    const n = jobs.filter(needsYou).length;
+    if (n) { b.append(el('span', 'n', n)); b.setAttribute('aria-label', `${label}, ${n} waiting on you`); b.title = `${n} waiting on you`; }
+    b.onclick = pick(name);
+    return b;
+  };
+  $('repos').replaceChildren(btn('All repos', 'all', boards.flatMap((b) => b.jobs)), ...boards.map((b) => btn(b.name, b.name, b.jobs)));
+}
+
+// Reviews: parse the directory listing `fctl.py serve` (stdlib http.server) serves. DOMParser builds a detached
+// document; nothing from it is inserted as HTML, only href strings are read.
+async function reviewRows(prefix) {
+  const listing = await text(`${prefix}reviews/`);
+  const runs = listing
+    ? [...new DOMParser().parseFromString(listing, 'text/html').querySelectorAll('a[href]')]
+        .map((a) => decodeURIComponent(a.getAttribute('href')))
+        .filter((h) => /^\d{4}-\d{2}-\d{2}-\d{4}\/$/.test(h)).map((h) => h.slice(0, -1)).sort().reverse()
+    : [];
+  return Promise.all(runs.map(async (run) => {
+    const row = el('button', 'row');
+    row.append(el('span', 'grow', run));
+    for (const n of ALL_REVIEWERS) {
+      const md = await text(`${prefix}reviews/${run}/${n}.md`);
+      if (md == null) continue;
+      row.append(el('span', `chip ${/^VERDICT:\s*PASS\b/.test(md) ? 'PASS' : 'CHANGES'}`, n));
+    }
+    row.onclick = () => openFiles(`${prefix}reviews/${encodeURIComponent(run)}`, ['diff.patch', ...ALL_REVIEWERS.map((x) => `${x}.md`), 'shots/', 'summary.md']);
+    return row;
+  }));
+}
+
+async function backlogRows(prefix) {
+  const md = await text(`${prefix}backlog.md`);
+  const items = (md || '').split('\n').map((l) => l.match(/^- \[( |x)\] (.*)$/i)).filter(Boolean);
+  const row = ([, mark, rest]) => {
+    const r = el('div', 'row');
+    const tags = [...rest.matchAll(/\[(ui|backend)\]/gi)].map((m) => m[1].toLowerCase());
+    r.append(el('span', `grow${mark.trim() ? ' done' : ''}`, rest.replace(/\s*\[(ui|backend)\]\s*/gi, ' ').trim()));
+    tags.forEach((t) => r.append(el('span', 'chip tag', t)));
+    return r;
+  };
+  // Open items first; done ones fold away so the list shows what is left to do.
+  const open = items.filter(([, m]) => !m.trim()), done = items.filter(([, m]) => m.trim());
+  const out = open.length ? open.map(row) : [el('div', 'calm', 'Nothing open.')];
+  if (done.length) {
+    const d = el('details', 'done-items'); d.append(el('summary', null, `${done.length} done`), ...done.map(row));
+    d.open = doneOpen.has(prefix); d.ontoggle = () => { d.open ? doneOpen.add(prefix) : doneOpen.delete(prefix); };
+    out.push(d);
+  }
+  return items.length ? out : [];
+}
+const doneOpen = new Set();  // which repos' done backlog is unfolded, kept across the 3s re-render
+
+// One list per repo, each under its name when several are shown.
+async function renderPerRepo(id, shown, rowsOf, empty) {
+  const parts = await Promise.all(shown.map(async (b) => [b, await rowsOf(b.prefix)]));
+  const out = parts.filter(([, rows]) => rows.length).flatMap(([b, rows]) => [...(multi() ? [el('h3', 'repo-h', b.name)] : []), ...rows]);
+  $(id).replaceChildren(...(out.length ? out : [el('div', 'calm', empty)]));
+}
+
+let gatesData = null, gatesAt = 0;
+async function renderGates() {
+  if (Date.now() - gatesAt > 60000) {
+    gatesAt = Date.now();
+    try { gatesData = JSON.parse((await text('gates.json')) || 'null') || gatesData; } catch { gatesAt = 0; }
+  }
+  if (!gatesData) {
+    $('gates').replaceChildren(el('div', 'calm', 'No gate numbers: this dashboard server is older than the Gates tab. Stop it; the next /factory command starts the new one.'));
+    return;
+  }
+  const { current: cur, previous: prev } = gatesData;
+  const was = Object.fromEntries(prev.gates.map((g) => [g.gate, g]));
+  const cell = (v, p) => {
+    const td = el('td');
+    td.append(el('b', null, v == null ? '-' : v));
+    if (v != null) td.append(el('small', null, `was ${p ?? '-'}`));
+    return td;
+  };
+  const head = el('tr');
+  ['Gate', 'Ran', 'Blocks', 'Unique catches', 'False alarms'].forEach((h) => head.append(el('th', null, h)));
+  const rows = cur.gates.map((g) => {
+    const p = was[g.gate] || {};
+    const tr = el('tr', g.jobs_ran >= 5 && !g.blocked ? 'idle' : null);
+    if (tr.className) tr.title = `Ran on ${g.jobs_ran} jobs and blocked none: a candidate to cut or retune`;
+    tr.append(el('td', null, g.name), cell(g.ran, p.ran), cell(g.blocked, p.blocked), cell(g.unique, p.unique), cell(g.withdrawn, p.withdrawn));
+    return tr;
+  });
+  const table = el('table', 'gt'), thead = el('thead'), tbody = el('tbody'), wrap = el('div', 'gt-wrap');
+  thead.append(head); tbody.append(...rows); table.append(thead, tbody); wrap.append(table);
+  $('gates').replaceChildren(
+    el('p', 'meta', `Last 30 days (${cur.jobs} jobs) · "was" = the 30 days before (${prev.jobs} jobs) · escaped bugs, missed by every gate: ${cur.escaped.length}, was ${prev.escaped.length}`),
+    wrap,
+    el('p', 'meta', 'A block is CHANGES, FAIL, WORSE or ESCALATE. A unique catch is a job where this gate was the only one that blocked. False alarms are findings the reviewer later withdrew.'));
+}
+
+let view = 'board';
+$('tabbar').onclick = (e) => {
+  const b = e.target.closest('[data-view]');
+  if (!b) return;
+  view = b.dataset.view;
+  [...$('tabbar').querySelectorAll('[data-view]')].forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  ['board', 'reviews', 'backlog', 'gates'].forEach((v) => { $(v).hidden = v !== view; });
+  render();
+};
+
+async function render() {
+  const boards = await load().catch(() => []);
+  if (!boards.length) {
+    $('status').textContent = 'board.json unreadable: the dashboard server is off. The next /factory command starts it';
+    return;
+  }
+  nBoards = boards.length;
+  if (scope !== 'all' && !boards.some((b) => b.name === scope)) scope = 'all';
+  renderRepos(boards);
+  const shown = scope === 'all' ? boards : boards.filter((b) => b.name === scope);
+  const jobs = shown.flatMap((b) => b.jobs);
+  document.querySelector('h1').textContent = scope === 'all' || !scope ? 'factory' : `factory / ${scope}`;
+  renderStats(computeStats(jobs, shown.map((b) => b.escaped || '').join('\n')));
+  if (view === 'board') renderBoard(jobs);
+  if (view === 'reviews') await renderPerRepo('reviews', shown, reviewRows, 'No /factory review runs yet.');
+  if (view === 'backlog') await renderPerRepo('backlog', shown, backlogRows, 'Backlog empty.');
+  if (view === 'gates') await renderGates();
+  const nStuck = jobs.filter(stuckOf).length, nWait = jobs.filter((j) => idleOf(j) && WAITING.includes(j.stage)).length;
+  const attn = [nStuck && `${nStuck} stuck`, nWait && `${nWait} waiting on you 2h+`].filter(Boolean).map((x) => ` · ${x}`).join('');
+  $('status').textContent = `${jobs.length} jobs${nBoards > 1 && scope === 'all' ? ` in ${nBoards} repos` : ''}${attn} · ${new Date().toLocaleTimeString()}${powerNote}`;
+  // A job that just reached `report`, in any repo, pops its report up once, so it can't be missed.
+  const fresh = !$('viewer').open && boards.flatMap((b) => b.jobs).find((j) => j.stage === 'report' && !store.get(`fc:seen:${j._key}`));
+  if (fresh) { store.set(`fc:seen:${fresh._key}`, '1'); openReport(fresh); }
+}
+
+// The server keeps running after you're done; this stops it. The next /factory command that needs the dashboard starts it again.
+// powerNote rides on the status line, so the 3s poll doesn't wipe a failed stop's message.
+let stopped = false, powerNote = '';
+let armed = null;
+$('power').onclick = async () => {
+  // two steps: a stray click only arms it; the label resets after 3s
+  if (!armed) {
+    $('power').textContent = 'Click again to stop';
+    armed = setTimeout(() => { armed = null; if (!stopped) $('power').textContent = 'Stop server'; }, 3000);
+    return;
+  }
+  clearTimeout(armed); armed = null;
+  const res = await fetch('shutdown', { method: 'POST', headers: { 'X-Factory': 'stop' } }).catch(() => null);
+  if (!res || !res.ok) {
+    powerNote = " · Stop didn't work: this is an older dashboard server. Ask Claude to stop it; the next /factory command starts the new one";
+    $('status').textContent += powerNote;
+    return;
+  }
+  stopped = true;
+  $('power').disabled = true;
+  $('power').textContent = 'Stopped';
+  $('power').setAttribute('aria-label', 'Dashboard server stopped');
+  $('status').textContent = 'dashboard stopped. You can close this tab; the next /factory command starts it again';
+};
+
+render();
+setInterval(() => { if (!stopped && !$('viewer').open) render(); }, POLL_MS);
+</script>
+</body>
+</html>

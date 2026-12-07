@@ -1,0 +1,14 @@
+{
+  "disableClaudeAiConnectors": true,
+  "syncClaudeAiPlugins": false,
+  "syncClaudeAiSkills": false,
+  "allowedMcpServers": [],
+  "enableArtifact": false,
+  "skillListingMaxDescChars": 80,
+  "permissions": {
+    "deny": [
+      "ScheduleWakeup",
+      "ReportFindings"
+    ]
+  }
+}

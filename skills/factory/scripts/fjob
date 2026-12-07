@@ -1,0 +1,30 @@
+#!/bin/bash
+# fjob "<feature>" [slug]: start a factory job in its own Orca worktree (own agent tab, notifications, diff view).
+# Run from anywhere inside a repo that Orca knows. The agent starts `/factory <feature>`; `F adopt` links factory/ on first use.
+# Two steps so the worktree gets .claude/settings.local.json (launch/settings.json, lean launch) before Claude starts.
+set -euo pipefail
+[ $# -ge 1 ] || { echo 'usage: fjob "<feature>" [slug]' >&2; exit 2; }
+ORCA=$(command -v orca || echo /Applications/Orca.app/Contents/Resources/bin/orca)
+[ -x "$ORCA" ] || { echo "fjob: the Orca CLI (orca) is not installed. Without Orca, run \`/factory $1\` in a claude session in the repo (or \`F wt <slug>\` for a second checkout)." >&2; exit 1; }
+git rev-parse --git-dir >/dev/null 2>&1 || { echo "fjob: run it inside a git repo" >&2; exit 2; }
+root=$(cd "$(git rev-parse --git-common-dir)/.." && pwd)
+slug=${2:-$(printf '%s' "$1" | tr 'A-Z' 'a-z' | tr -cs 'a-z0-9' '-' | cut -c1-30 | sed 's/^-//; s/-$//')}
+out=$("$ORCA" worktree create --repo "path:$root" --name "$slug" --base-branch origin/development --no-parent --activate --json) || {
+  rc=$?; printf '%s\n' "$out" >&2; echo "fjob: orca worktree create failed (exit $rc)" >&2; exit "$rc"; }
+# result.worktree.{id,path} (Orca's shape); older/other shapes fall back to result.{worktreeId,id,path}
+{ IFS= read -r wt_id; IFS= read -r wt_path; } < <(printf '%s' "$out" | python3 -c '
+import json, sys
+d = json.load(sys.stdin); r = d.get("result", d); w = r.get("worktree") or r
+print(w.get("worktreeId") or w.get("id") or r.get("worktreeId") or "")
+print(w.get("path") or r.get("path") or "")') || true
+[ -n "${wt_path:-}" ] && [ -d "$wt_path" ] || { printf '%s\n' "$out" >&2; echo "fjob: no worktree path in Orca's reply" >&2; exit 1; }
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+cfg="$here/../launch/settings.json"
+[ -f "$cfg" ] || cfg="$HOME/.claude/skills/factory/launch/settings.json"
+if [ -f "$cfg" ] && [ ! -e "$wt_path/.claude/settings.local.json" ] && [ ! -L "$wt_path/.claude/settings.local.json" ]; then
+  mkdir -p "$wt_path/.claude" && cp "$cfg" "$wt_path/.claude/settings.local.json"
+  git -C "$wt_path" check-ignore -q .claude/settings.local.json ||  # never shows up as an untracked file
+    printf '\n/.claude/settings.local.json\n' >> "$(git -C "$wt_path" rev-parse --path-format=absolute --git-path info/exclude)"
+fi
+sel="id:$wt_id"; [ -n "${wt_id:-}" ] || sel="path:$wt_path"
+exec "$ORCA" agent launch --agent claude --worktree "$sel" --prompt "/factory $1" --focus --json
