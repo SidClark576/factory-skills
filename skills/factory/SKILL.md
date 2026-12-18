@@ -70,7 +70,7 @@ GUARD      not code → answer · open job or live lock → stop · F start-bran
 5 REPORT   Claude runs every hand check it can → handchecks.md (Verified by Claude · Needs you · After merge) + report.md. Stop.
 YOU: the final review: read the report and what Claude verified, tick the few Needs-you checks, press Done
      → /factory ship <id> [--checks-done] → the factory commits the job's files and pushes through no-mistakes
-       (opens a live Terminal view; asks you Yes/No on every error, finding or surprise before going on)
+       (opens a live view: an Orca tab inside Orca, else a Terminal window; asks you Yes/No on every error, finding or surprise before going on)
 
 AUTOPILOT (project.md `Autopilot: yes`): no mid-run stops that a fix round can solve. Open questions, options, small size and
 NOT READY ACs are decided by Claude (its recommendation); an approver ESCALATE for review/missed-problem gets another fix
@@ -155,7 +155,9 @@ command step itself (round-new, gate, slow, slow --wait, usage, build-done, revi
 JSON line for the first step that needs you; do exactly that, then call it again. You never decide the next step yourself.
 `ran` lists the commands it ran. `read_text` is the `read` file's text (sent once per lock session): use it, don't open the
 file. A `read` path without `read_text` was already sent this session: open it only if its text is no longer in this chat.
-Chain a step's `then` board sets with the next call in one Bash call (`F board <id> set stage='"build"' && F next <id> --auto`).
+Chain a step's `then` board sets with the next call in one Bash call (`F board <id> set ui=true && F next <id> --auto`).
+`--auto` stamps a stage on the board itself when it hands out that stage's first step (spec, build, review, approve; `report`
+in `stage_log` only, the board turns `report` when you set it after report.md), so a `stage="…"` `then` entry is a harmless repeat.
 
 | `do` | You do |
 |---|---|

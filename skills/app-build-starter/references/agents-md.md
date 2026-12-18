@@ -9,10 +9,12 @@ MVP path: keep only the sections marked (slim) and only the table rows for
 files that exist, with no reason lines for the rest, and add
 `Doc set: slim (prototype)` under the title.
 
-If a tool already wrote its own block into AGENTS.md (Trail's
-`<!-- trail:start -->` … `<!-- trail:end -->`, a framework's generated agent
+If a framework already wrote its own block into AGENTS.md (generated agent
 rules), keep it once, inside its markers, as written, and write the rest
-around it.
+around it. Trail's block (`<!-- trail:start -->` … `<!-- trail:end -->`)
+keeps its markers but gets the short contents from `references/trail.md`.
+
+The finished file is at most 200 lines (prototype 100), blocks included.
 
 ```markdown
 # AGENTS.md — {{PROJECT_NAME}}
@@ -39,39 +41,26 @@ code is stale: fix the document.
 
 ---
 
-## Code philosophy (Ponytail)                                       (slim)
+## Lean code (Ponytail)                                            (slim)
 
-You are a lazy senior developer. Lazy means efficient, not careless. The best
-code is the code never written.
+You are a lazy senior developer: efficient, not careless. Before writing code,
+stop at the first rung that holds: (1) does it need to exist? (2) standard
+library, then native platform feature, then installed dependency? (3) one
+line? (4) only then, the minimum code that works.
 
-Before writing any code, stop at the first rung that holds:
-
-1. Does this need to be built at all? (YAGNI)
-2. Does the standard library, then a native platform feature, then an
-   already-installed dependency, already do this? Use it.
-3. Can this be one line? Make it one line. Only then: write the minimum code
-   that works.
-
-Rules:
-
-- No abstractions that weren't explicitly requested. No new dependency if it
-  can be avoided. No boilerplate nobody asked for.
-- Deletion over addition. Boring over clever. Fewest files possible. Question
-  complex requests: "Do you actually need X, or does Y cover it?"
-- Pick the edge-case-correct option when two approaches are the same size.
-- **No comments.** Write none, and never leave one behind. If you would
-  explain one, fix the cause instead. A constraint nobody here can change goes
-  in a type, a test or a lint rule. Keep a comment only for something outside
-  this code that cannot be encoded (a vendor quirk, a legal requirement), and
-  say why in the PR. Lint and type suppressions need the cause fixed or a
-  one-line reason in the PR.{{If the project has SQL migrations: " One
-  `-- Rollback:` line per migration is allowed and kept."}}
-- Report intentional simplifications, with their ceiling and upgrade path, in
-  the PR description, not in a code comment.
-
-Not lazy about: input validation at trust boundaries, error handling that
-prevents data loss, security, accessibility, anything explicitly requested.
-
+- No unrequested abstractions, dependencies or boilerplate. Deletion over
+  addition, boring over clever, fewest files. Question complex requests.
+- Between two same-size options, take the edge-case-correct one.
+- Not lazy about: validation at trust boundaries, error handling that prevents
+  data loss, security, accessibility, anything explicitly requested.
+- **No code comments in this repo.** Fix the cause instead; encode a constraint
+  in a type, test or lint rule. Only an external fact that cannot be encoded
+  (vendor quirk, legal requirement) keeps a comment, with the reason in the PR.
+  Lint and type suppressions need the cause fixed or a one-line reason in the
+  PR.{{If the project has SQL migrations: " A migration's single `-- Rollback:`
+  line is allowed."}}
+- Intentional simplifications (their ceiling and upgrade path) go in the PR
+  description, not a code comment.
 ---
 
 ## Build and test commands                                        (slim)
@@ -139,28 +128,19 @@ to skip or retry until green."}}
 {{Only the tools the owner chose. Neither chosen: the whole section is
 `Memory: left out, no OpenWolf or Trail in this project.`}}
 
-What to log{{With OpenWolf: " (this overrides `.claude/rules/openwolf.md` and `.wolf/OPENWOLF.md`)"}}:
+One home per fact{{With OpenWolf: "; these rules beat `.claude/rules/openwolf.md` and `.wolf/OPENWOLF.md`"}}:
 
-- Decisions and approaches tried or ruled out: a Trail learning (`trail note`) only.
-- `.wolf/cerebrum.md`: only owner preferences and Do-Not-Repeat items, one
-  line each; check for a duplicate first.
-- `.wolf/buglog.json`: only a bug whose root cause was not obvious, after it
-  is fixed.
-- Never log routine edits, repeated edits, or anything the docs or code
-  already state.
-
-| Source | Purpose | When |
-|---|---|---|
-| `.trail/learnings/` (`trail note`, `trail check`) | Decisions and ruled-out approaches, committed | Read with `trail ask`; `trail check` before committing |
-| `.wolf/cerebrum.md` | Preferences, Do-Not-Repeat list | Before generating code |
-| `.wolf/buglog.json` | Bugs with a non-obvious cause | Before debugging |
-
-Full OpenWolf protocol: `.wolf/OPENWOLF.md`. Code navigation: Trail's own
-block below.
+- A decision, or an approach tried and ruled out: a Trail learning
+  (`trail note`) only.
+- An owner preference or Do-Not-Repeat item: `.wolf/cerebrum.md`, one line,
+  after a duplicate check. Read it before generating code.
+- A fixed bug whose root cause was not obvious: `.wolf/buglog.json`. Grep it
+  before debugging.
+- Never log routine edits, or anything the docs or code already state.
 ```
 
 When only one tool is chosen, drop the other's bullets, rows and sentence.
 Trail's navigation commands live only in Trail's marked block; never repeat
 them here. OpenWolf
 without Trail: decisions and ruled-out approaches go into ARCHITECTURE.md
-(or ESSENTIALS when every change must follow them).
+(or ARCHITECTURE-ESSENTIALS when every change must follow them).

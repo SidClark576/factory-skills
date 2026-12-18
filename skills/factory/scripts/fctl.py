@@ -21,7 +21,7 @@ gets them wrong (job 001 shipped a guessed start time). Code doesn't guess.
   fctl.py dash                                   this repo's dashboard: {url, port, running}; the port is the first free one from 9000, kept in factory/.dashboard-port
   fctl.py serve [port]                           this repo's own dashboard on 127.0.0.1 (its factory/ as r/<name>/) until its power button (POST /shutdown) stops it
   fctl.py gates [--since D|--month YYYY-MM] [--repo all|<path>] [--json|--markdown]  read-only: per gate, how often it ran, blocked, found, fixed, withdrew and was the only blocker (scripts/gates.py)
-  fctl.py watch <job-id>                         open a Terminal window that follows the ship pipeline's logs live
+  fctl.py watch <job-id>                         open a live view of the ship pipeline's logs: an Orca terminal tab inside Orca, else a Terminal window
   fctl.py ship-run <job-id> [--checks-done] [--scope-ok] [--respond '<args>'] [--answer <qid> <answer>] [--rerun] [--sync]
                                                  /factory ship in one call: preconditions, commit, intent + plan files, the no-mistakes run (one
                                                  bounded wait per call), scope after each head move, outcome on the board; prints {"ship": stop|ask|running|done}
@@ -31,7 +31,8 @@ gets them wrong (job 001 shipped a guessed start time). Code doesn't guess.
   fctl.py scope <job-id> branch                  paths on this branch (vs origin/<base>) that are not the job's: a clean ship prints extra_vs_job []
   fctl.py scope <job-id> <from> <to>             what the pipeline's fix commits changed: deleted, tooling, outside the job; clean:false needs a user question
   fctl.py next <job-id>                          READ-ONLY: one JSON line, the next step (ask | spawn with ready prompts | run | autopass | escalate | report | done)
-  fctl.py next <job-id> --auto [--no-read]       runs every `run` step that has a cmd (and its key=value then entries) until a step for the caller; adds `ran`,
+  fctl.py next <job-id> --auto [--no-read]       runs every `run` step that has a cmd (and its key=value then entries) until a step for the caller; stamps a
+                                                 stage (board stage + stage_log; `report`: stage_log only) when it hands out that stage's first step; adds `ran`,
                                                  and `read_text` the first time a read file comes back in this lock session (--no-read: never); a FAIL or
                                                  non-zero exit returns {"do":"stopped","why","cmd","output"}; at most one gate / slow --wait per call
   fctl.py slopgate <job-id>                      slopcheck delta against slopcheck/<repo>.json -> rounds.<n-1>.slopgate OK|WORSE
@@ -337,6 +338,22 @@ def _log_stage(job, stage):
     log = job.setdefault("stage_log", [])
     if not log or log[-1]["stage"] != stage:
         log.append({"stage": stage, "at": now()})
+
+
+def _start_stage(job_id, stage):
+    """`next --auto` stamps a stage when it hands out that stage's first step, so the board and the stage minutes show the work
+    while it runs, not after its `then` set. `report` goes to stage_log only: board stage `report` means written and waiting."""
+    with _locked():
+        data = json.loads(BOARD.read_text())
+        job = next((j for j in data["jobs"] if j["id"] == job_id), None)
+        log_only = stage == "report"  # doctor, autoresume and ship read board stage `report` as "waiting on the user"
+        if job is None or ((job.get("stage_log") or [{}])[-1].get("stage") == stage and (log_only or job.get("stage") == stage)):
+            return
+        if not log_only:
+            job["stage"] = stage
+        _log_stage(job, stage)
+        job["updated"] = now()
+        _write_board(data)
 
 
 def _minutes(job):
@@ -1184,6 +1201,10 @@ while true; do
   sleep 3
 done
 sleep 3; pkill -P $$ 2>/dev/null
+if [ "$1" = orca ]; then
+  echo; echo "== run ended: ${{ST:-$END}}. The pipeline view is finished; close this tab when you are done =="
+  exit 0
+fi
 if [ "$END" = bad ]; then
   echo; echo "== run ended: ${{ST:-failed}}. Window stays open so you can read the logs; press Enter to close =="
   read -r _
@@ -1202,6 +1223,17 @@ def watch(job_id):
     script = jobdir / "watch.command"
     script.write_text(WATCH.format(job=job_id, repo=Path.cwd(), jobdir=jobdir))
     script.chmod(0o755)
+    orca = os.environ.get("ORCA_CLI_COMMAND")
+    for where in (["--worktree", f"path:{Path.cwd()}"], []) if orca else ():
+        try:
+            r = subprocess.run([orca, "terminal", "create", *where, "--title", f"ship {job_id}",
+                                "--command", f"bash {shlex.quote(str(script))} orca", "--keep-open"],
+                               capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            break
+        if r.returncode == 0:
+            print(f"opened an Orca terminal tab 'ship {job_id}' following {job_id}'s pipeline (script: {script})")
+            return 0
     r = subprocess.run(["open", "-a", "Terminal", str(script)], capture_output=True, text=True)
     print(f"could not open a window; run in any terminal: bash {script}" if r.returncode
           else f"opened a Terminal window following {job_id}'s pipeline (script: {script})")
@@ -2444,7 +2476,7 @@ def slopgate(job_id):
 def _next_json(job_id):
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
-        rc = next_action(job_id)
+        rc = next_action(job_id, stamp=True)
     out = buf.getvalue().strip()
     return rc, (json.loads(out) if rc == 0 else out)
 
@@ -2509,30 +2541,33 @@ def next_auto(job_id, inline=True):
     return 0
 
 
-def next_action(job_id):
+def next_action(job_id, stamp=False):
     """One JSON line telling the orchestrator what to do next, computed from the board and the job's files.
     do: ask (needs the user) | spawn (agents, prompts ready) | run (a command) | autopass | escalate (needs-human, automatic) | report | done.
     `then` entries: `key=value` = F board <id> set key=value; `stage="x"` likewise; `autopass <role>` = the autopass step.
-    Pure read; the orchestrator records results with verdict / board."""
+    Pure read, except `stamp` (`--auto`): a step that starts a stage's work stamps that stage (_start_stage). The orchestrator
+    records results with verdict / board."""
     job = _job(job_id) or next((j for j in _archived() if j["id"] == job_id), None)  # an archived job answers `done`
     if job is None:
         print(f"no job {job_id}")
         return 2
     jd, stage = Path("factory/jobs") / job_id, job["stage"]
 
-    def say(do, read=None, **kw):
+    def say(do, read=None, start=None, **kw):
+        if stamp and start:
+            _start_stage(job_id, start)
         read = read or ("stages/report.md" if do in ("escalate", "report") else None)
         print(json.dumps({"do": do, **kw, **({"read": str(Path(__file__).resolve().parent.parent / "references" / read)} if read else {})}))
         return 0
 
-    def spawn(*roles, then=None, warn=None, read=None):
+    def spawn(*roles, then=None, warn=None, read=None, start=None):
         rs = job.get("rounds") or []
         n_ = rs[-1]["n"] if rs else 0
         for r_ in roles:
             if (job.get("attempts") or {}).get(f"{r_}-{n_}", 0) >= 2:  # the orchestrator counts each no-output return: F board <id> add attempts.<role>-<n> 1
                 w_ = _worker(r_)
                 return say("escalate", reason=f"{r_}{f' ({w_[0]})' if w_ else ''} returned no output twice in round {n_}")
-        return say("spawn", read, agents=[_agent_entry(job, r) for r in roles], then=then or [], **({"warn": warn} if warn else {}))
+        return say("spawn", read, start, agents=[_agent_entry(job, r) for r in roles], then=then or [], **({"warn": warn} if warn else {}))
 
     wait = _chain_wait(job, json.loads(BOARD.read_text())["jobs"]) if stage == "shipped" and _autopilot() else None
     if wait:  # chain the feature's next phase, gated on the user's merge
@@ -2566,6 +2601,8 @@ def next_action(job_id):
     spec = _latest_spec(jd)
     if stage == "intake" and spec:
         stage = "spec"  # the stage was never advanced
+    elif stage == "spec" and not spec and job.get("start_tree") and (jd / "feature.md").exists():
+        stage = "intake"  # stamped at hand-out, spec not written yet: the same step again (fast lane or spec-writer)
     if stage == "intake":
         if not (jd / "feature.md").exists():
             return say("ask", "stages/intake.md", why="intake: grill-me, then write feature.md")
@@ -2575,8 +2612,8 @@ def next_action(job_id):
         if _autopilot() and not job.get("issue") and not _ownership(jd) and re.search(r"^Lane:\s*fast\b", (jd / "feature.md").read_text(errors="replace"), re.I | re.M):
             return say("run", "stages/intake.md", what="fast lane: no spec-writer. Write spec.v1.md yourself from feature.md with these headings, each "
                                    "body on the next line: ## Acceptance criteria (each with how it is verified), ## UI (yes or no), "
-                                   "## Size (S), ## Tests", then=['stage="spec"'])
-        return spawn("spec-writer", then=['stage="spec"'], read="stages/spec.md")
+                                   "## Size (S), ## Tests", then=['stage="spec"'], start="spec")
+        return spawn("spec-writer", then=['stage="spec"'], read="stages/spec.md", start="spec")
     if stage == "spec":
         if not spec:
             return spawn("spec-writer", read="stages/spec.md")
@@ -2610,15 +2647,19 @@ def next_action(job_id):
         if _section(text, "UI").startswith("yes") and not job.get("ui"):
             return say("run", what="UI job", cmd=f"board {job_id} set ui=true")
         return say("run", what="round-new factory", cmd=f"round-new {job_id} factory")
+    fast_approve = lambda: say("run", "stages/approve.md", what="fast lane: no approver. Write decision.md as 'APPROVE' plus the bullet 'fast lane: <checks.md summary>'",
+                               then=['stage="approve"'], start="approve")
     if stage == "approve":
         dec = jd / "decision.md"
+        if not dec.exists() and _autopilot() and job.get("rounds") and _low_risk(job, jd, jd / "rounds" / str(job["rounds"][-1]["n"])):
+            return fast_approve()  # stamped at hand-out, decision not written yet: the same step again
         if not dec.exists():
             return spawn("approver", warn="the approver returned without decision.md: respawned once with an explicit write line, escalates if it misses again"
                          if (job.get("attempts") or {}).get(f"approver-{job['rounds'][-1]['n'] if job.get('rounds') else 0}") else None)
         dtext = dec.read_text()
         v = re.match(r"^[\s*_`#>\ufeff]*(?:VERDICT:?\s*)?[*_`]*(APPROVE|ESCALATE)\b", dtext, re.I)
         if v and v.group(1).upper() == "APPROVE":
-            return say("report", then=["add the 'Needs you:' lines of decision.md to board human_checks"])
+            return say("report", then=["add the 'Needs you:' lines of decision.md to board human_checks"], start="report")
         # A sensitive path or a migration is never an escalation by itself (the approver kept doing it anyway):
         # an ESCALATE must name one of the agent file's reasons, or it is sent back once.
         why = re.search(r"^[\s*_-]*Escalate because:\s*[*_`]*\s*([\w-]+)", dtext, re.I | re.M)
@@ -2630,7 +2671,7 @@ def next_action(job_id):
         if _autopilot() and why and why.group(1).lower() in ESCALATE_REASONS:
             if why.group(1).lower() not in FIXABLE:  # only the user can judge it: decide, keep going, ask at the end
                 return say("report", then=[f"autopilot: add decision.md's Needs you lines to board human_checks, plus 'Decided by Claude "
-                                           f"(autopilot): {why.group(1).lower()}, <one line from decision.md>'"])
+                                           f"(autopilot): {why.group(1).lower()}, <one line from decision.md>'"], start="report")
             if _fixes(job.get("rounds") or []) < _fix_cap():
                 return say("run", what=f"autopilot: fix round for the approver's {why.group(1).lower()} finding (the builder gets it as approver:)",
                            cmd=f"round-new {job_id} factory")
@@ -2655,7 +2696,7 @@ def next_action(job_id):
         if used >= budget and job.get("budget_ok") != n:
             return say("ask", why=f"job budget {budget} units reached ({used} used)", options=["continue", "finish now", "stop"],
                        then=[f"budget_ok={n} (only if the user chose continue)"])
-        return spawn("builder", read="stages/build.md", then=['stage="build"'], warn=f"{round(100 * used / budget)}% of the job budget used" if used >= 0.8 * budget else None)
+        return spawn("builder", read="stages/build.md", then=['stage="build"'], start="build", warn=f"{round(100 * used / budget)}% of the job budget used" if used >= 0.8 * budget else None)
     if not r.get("tree"):
         return say("run", "stages/build.md", what="snapshot, patches, unexpected-file check and build.md lines in one call", cmd=f"build-done {job_id}")
     if r.get("left") and kind == "factory" and _autopilot() and _fixes(rounds) < _fix_cap():
@@ -2671,7 +2712,7 @@ def next_action(job_id):
     gate_md = (rd / "gate.md").read_text(errors="replace") if (rd / "gate.md").exists() else None
     if "pending" in rev.values():
         if gate_md is None:
-            return say("run", what="gate: fast checks, protected paths and weakened tests, before any reviewer", cmd=f"gate {job_id}")
+            return say("run", what="gate: fast checks, protected paths and weakened tests, before any reviewer", cmd=f"gate {job_id}", start="review")
         if not gate_md.startswith("GATE: PASS"):
             if "BLOCKING" in gate_md and "FAIL, new against baseline" not in gate_md and not _autopilot():
                 return say("ask", "stages/gate.md", why=f"the gate failed only on protected paths or test changes (rounds/{n}/gate.md): does the spec ask for them?",
@@ -2715,7 +2756,7 @@ def next_action(job_id):
         if gate_md and not (rd / "slow-checks.md").exists() and not _slow_pid(rd):
             return say("run", what="start the slow suites in the background; they run while the reviewers work", cmd=f"slow {job_id}")
         new_db = [f'rounds.{n - 1}.reviews.database="pending"'] if "database" in real and "database" not in rev else []  # so review-done counts it
-        return spawn(*real, read="stages/review.md", then=new_db + [f"F review-done {job_id}" + (f" (also autopasses {', '.join(auto)})" if auto else ""), 'stage="review"'])
+        return spawn(*real, read="stages/review.md", then=new_db + [f"F review-done {job_id}" + (f" (also autopasses {', '.join(auto)})" if auto else ""), 'stage="review"'], start="review")
     bad = [k for k, v in rev.items() if v == "CHANGES"] + (["slopcheck"] if r.get("slopgate") == "WORSE" else [])
     so = job.get("second_opinion") or {}
     if so.get("round") == n and so.get("serious"):  # the builder reads second.md with the other reviews (reviews: dir)
@@ -2737,9 +2778,8 @@ def next_action(job_id):
     if gate_md is None and not (rd / "checks.md").exists():
         return say("run", "stages/review.md", what="lint, test, build once -> checks.md")
     if _autopilot() and _low_risk(job, jd, rd):
-        return say("run", "stages/approve.md", what="fast lane: no approver. Write decision.md as 'APPROVE' plus the bullet 'fast lane: <checks.md summary>'",
-                   then=['stage="approve"'])
-    return spawn("approver", then=['stage="approve"'])
+        return fast_approve()
+    return spawn("approver", then=['stage="approve"'], start="approve")
 
 
 PERSISTENT = ("builder", "security", "code", "uiux", "database")  # never the spec-writer or the approver: the approver is the fresh eye

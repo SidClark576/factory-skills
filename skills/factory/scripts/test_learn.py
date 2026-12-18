@@ -17,4 +17,5 @@ L.repos = lambda: [repo]
 got = sorted(p.name for p in L.changed(time.time() - 3600)[repo])
 assert got == ["code.md", "decision.round1.md", "escaped.md", "feature.md", "human.md", "spec.v2.md"], got
 assert L.changed(time.time() + 60) == {}                      # nothing newer: no model call
+assert "- Type: check or prose" in L.PROMPT.format(agents="a", date="d", files="f", earlier="e")  # braces still format
 print("ok")

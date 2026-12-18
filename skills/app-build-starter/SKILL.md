@@ -1,6 +1,6 @@
 ---
 name: app-build-starter
-description: "Set up a project's agent docs from the owner's PRD, on any stack: AGENTS.md (the one rules file every agent reads), a CLAUDE.md that only says @AGENTS.md, ARCHITECTURE.md, ARCHITECTURE-ESSENTIALS.md, DESIGN.md for UI projects, a MoSCoW split in docs/moscow.md with Should/Could lines seeded into factory/backlog.md, the no-mistakes test command, and OpenWolf and Trail only if the owner wants them. Prototype/MVP path: from a one-line idea, a one-page PRD and slim docs so /factory builds the Musts. No app code, no memory or domain content from other projects. Use to start a project's doc set, port the AGENTS.md structure to a repo, or set up a prototype for /factory. Separate from /factory."
+description: "Start or port a project's agent docs from the owner's PRD, any stack: a lean AGENTS.md (CLAUDE.md only imports it), ARCHITECTURE, ARCHITECTURE-ESSENTIALS, DESIGN for UI, a MoSCoW split seeded into factory/backlog.md, optional OpenWolf and Trail. Prototype path: a one-line idea to slim docs /factory can build. No app code. Separate from /factory."
 ---
 
 # App Build Starter
@@ -50,8 +50,8 @@ question asked; the report lists them.
 |---|---|---|
 | Target path | always unless given | where everything goes |
 | Stack: language, framework, database, ORM, package manager | from manifests or PRD | ARCHITECTURE §2, AGENTS commands and conventions |
-| API style: typed RPC, REST, GraphQL, server actions, none | when the framework allows more than one | ARCHITECTURE §3, ESSENTIALS §1 |
-| Auth, and any second enforcement layer (row-level rules, gateway) | from PRD | ARCHITECTURE §5, ESSENTIALS §4 |
+| API style: typed RPC, REST, GraphQL, server actions, none | when the framework allows more than one | ARCHITECTURE §3, ARCHITECTURE-ESSENTIALS §1 |
+| Auth, and any second enforcement layer (row-level rules, gateway) | from PRD | ARCHITECTURE §5, ARCHITECTURE-ESSENTIALS §4 |
 | UI or not; if UI, devices and the widths every change must work at | from PRD | AGENTS Devices line, DESIGN.md |
 | Test command; ships through no-mistakes or `/factory ship`? | from manifests | AGENTS commands, `.no-mistakes.yaml` |
 | Base branch every PR targets | always; recommend `development` (the factory refuses any other) | AGENTS Git workflow |
@@ -143,8 +143,13 @@ AGENTS.md rules (all paths):
 
 - One rules file for every agent; agent-specific files only point at it.
 - The base branch appears once, in Git workflow.
-- No block twice. A tool-owned block (Trail's, a framework's generated agent
-  rules) stays only inside its own markers, as the tool wrote it.
+- Budget: AGENTS.md is at most 200 lines (prototype 100), tool blocks
+  included. Every line is something an agent cannot learn from the code:
+  no folder trees, no repeated rules, nothing lint or a test already
+  enforces (point at the config in one line instead).
+- No block twice. A framework's generated agent rules (Next.js and the like)
+  stay inside their markers exactly as the tool wrote them. Trail's block is
+  the exception: its contents become the short block in `references/trail.md`.
 - Ponytail and the no-comments rule are in the template; keep them verbatim.
 - Testing is the one-runnable-check rule. Never a multi-layer test pyramid
   or a coverage target.
@@ -174,6 +179,11 @@ and skipping heavy end-to-end suites on docs-only changes. Never run
 ## 9. Check, then report
 
 - `grep -n "{{"` on every Markdown file written prints nothing.
+- `wc -l AGENTS.md` is 200 or less (100 on the prototype path) and
+  `wc -l ARCHITECTURE-ESSENTIALS.md` is 200 or less.
+- No doc contradicts AGENTS.md: DESIGN.md and the architecture docs never
+  tell an agent to write a code comment, and a rule in two docs says the same
+  thing in both (better: lives in one and is pointed at from the other).
 - No framework, database or tool name appears that is not in the target's
   manifests, PRD or answers.
 - Every left-out section has its one-line reason.
