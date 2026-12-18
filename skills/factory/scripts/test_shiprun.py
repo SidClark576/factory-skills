@@ -23,6 +23,7 @@ for name, body in (("gh", "exit 0"), ("open", "exit 0")):
 for p in fake.iterdir():
     p.chmod(0o755)
 ENV = {**os.environ, "HOME": str(root / "home"), "PATH": f"{fake}:{os.environ['PATH']}"}
+ENV.pop("ORCA_CLI_COMMAND", None)
 
 
 def sh(*a):

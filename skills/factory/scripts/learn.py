@@ -27,8 +27,9 @@ factory/lessons.md and factory/project.md, and the agent files in {agents} (fact
 factory-code.md, factory-uiux.md, factory-security.md, factory-database.md, factory-approver.md).
 
 Read ~/.claude/skills/factory/agent-rules.md (the rules every agent shares; a proposal must not contradict it, or must change it too).
-Read ~/.claude/skills/principle-encode-lessons-in-structure/SKILL.md: prefer a change that makes the mistake impossible or
-mechanically caught (a check, a gate, a test, a field the code reads) over one more prose line, when the evidence supports it.
+Read ~/.claude/skills/principle-encode-lessons-in-structure/SKILL.md. For every lesson, first ask: could a machine catch
+this next time (a lint rule, a test, a gate check in `F gate`, a check command, a field the code reads)? If yes, the proposal
+is `Type: check` and you write no prose rule for it. `Type: prose` is only for judgment a machine cannot check.
 Find what would have saved a round or caught a bug earlier:
 - a blocking finding the builder could have prevented -> a builder checklist line (factory-builder.md), or a repo's lessons.md
   line when it is specific to that repo;
@@ -39,17 +40,27 @@ Find what would have saved a round or caught a bug earlier:
   not run) that a review, human round or escaped bug caught -> a spec-writer rule (factory-spec-writer.md);
 - a decision in today's feature.md that the user also made in another job of the same repo (Glob <repo>/factory/jobs/*/feature.md, the absolute repo path from the file list)
   -> a project.md line (Conventions, or the field it belongs to) so intake stops asking it.
+Each arrow says where a prose rule goes. A check goes where the code is: the repo (its lint config, a test, its Check
+command), or the factory gate when every repo needs it. You cannot read repo code here, so the job that builds a check
+first looks whether one already exists.
 Propose only what has evidence: seen in 2+ jobs or rounds, or one escaped bug or human catch. Skip what lessons.md or the
-agent files already say, and what an earlier proposal file below already proposed (the user decides those). No new files, no new memory layers, no tools. Never quote credentials or .env contents.
+agent files already say, and what an earlier proposal file below already proposed (the user decides those). A prose proposal adds no new file. No new memory layers, no tools. Never quote credentials or .env contents.
 
 Output, nothing else:
 # Factory learning {date}
 For each proposal (at most 5, best first):
 ## <n>. <one-line rule>
+- Type: check or prose
+A check has:
+- Where: <absolute repo path>, or "factory gate"
+- Check: lint rule, test, gate check or check command, and the real case from the evidence it must fail on
+- Run: `/factory <one-line request>` for that repo, or "factory skill change" for a factory gate check
+A prose rule has:
 - File: <absolute path>
 - Change: the exact line(s) to add, and where (after which line), or the exact old -> new text
+Both have:
 - Evidence: <file paths and the finding ids or quotes>
-- Why: one sentence
+- Why: one sentence (prose: what makes it impossible to check by machine)
 If nothing qualifies, write "No proposals today." and one line on why.
 
 Earlier proposal files:
@@ -109,7 +120,8 @@ def main(dry):
         dest = OUT / f"{date}.md"
         dest.write_text(r.stdout.strip() + f"\n\n---\nApply: tell Claude \"apply factory learning {date} <numbers>\".\n")
         n = sum(1 for x in r.stdout.splitlines() if x.startswith("## "))
-        note = f"{n} proposal{'s' if n != 1 else ''} in {dest}" if n else "no proposals today"
+        k = sum(1 for x in r.stdout.splitlines() if x.lower().startswith("- type: check"))
+        note = f"{n} proposal{'s' if n != 1 else ''} ({k} check{'s' if k != 1 else ''}) in {dest}" if n else "no proposals today"
         if sys.platform == "darwin" and shutil.which("osascript"):
             subprocess.run(["osascript", "-e", f"display notification {json.dumps(note)} with title \"factory learning\""],
                            capture_output=True)

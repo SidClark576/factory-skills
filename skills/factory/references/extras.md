@@ -6,6 +6,8 @@ Moved out of SKILL.md to keep it short. Read the section SKILL.md points at when
 
 Nightly learning: at 08:00 (Manila, after the user's night shift) scripts/learn.py turns the night's reviews and human rounds into at most 5 proposals in
 ~/.claude/factory-learn/<date>.md; nothing changes until the user says "apply factory learning <date> <numbers>".
+Each proposal is `Type: check` (a lint rule, test, gate check or check command, built by the /factory job on its `Run:` line) or
+`Type: prose` (a line for an agent file, lessons.md or project.md, only for judgment a machine cannot check).
 
 ## Persistent agents
 

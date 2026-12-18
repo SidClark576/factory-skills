@@ -34,6 +34,10 @@ is missing or lacks a field the template below has. It runs once per repo.
    Security hotspots: auth, tenancy, secrets, public endpoints, payments
    Escalate paths:    globs that always get a security review and a line under the report's Risks (migrations/**, .env*,
                       billing/**, package-lock.json, .github/**); they escalate only with a failed review or a live step
+   Model flows:       optional; globs of code where concurrent callers check a value and then act on it (counters, caps,
+                      "only one may win" checks, webhooks that can be redelivered). A job whose Scope touches one gets a
+                      TLA+ model at spec time (about 10 minutes) and never the fast lane. Needs java on PATH and
+                      ~/.claude/factory-tools/tla2tools.jar (TLC v1.7.4). Absent → no job is modelled
    Database:          engine + where migrations/RLS live; path to supabase-postgres-best-practices or "none"
    Has UI:            yes/no; UI paths (globs) and where tokens/components live
    Device widths:     optional; the widths UI checks must cover when the repo's docs name them (e.g. 360 390 768 1024);
