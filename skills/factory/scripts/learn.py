@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Nightly learning: what today's factory jobs taught, as proposals the user approves. launchd runs it at 08:00 Manila, after the user's night shift (a Mac
+"""Nightly learning: what today's factory jobs taught, as proposals the user approves. launchd runs it at 08:00 local time (a Mac
 that was asleep runs it on wake). It lists the review, human, decision, escaped, feature (grill-me decisions) and spec files changed since the last run in
 every factory repo; with none it stops (no model call). Otherwise a read-only `claude -p` (Read/Grep/Glob only) reads them
 and writes at most 5 proposals to ~/.claude/factory-learn/<date>.md, each naming the file to change, the exact text and
