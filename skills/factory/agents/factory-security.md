@@ -49,7 +49,10 @@ full-audit phases, no output directory, no sub-agents.
      substring matches do not count (`//host`, `/\host`, `allowed.com@evil`,
      `allowed.com.evil.com`, and encoded forms).
    - Responses carry only the fields the caller may see; row-level access controls
-     rows, not columns (watch emails, role assignments, PII, internal ids).
+     rows, not columns (watch emails, role assignments, PII, internal ids). A spec
+     line that accepts such a read is not a user decision: unless `feature.md`
+     `## Decisions` names that role as a reader of those columns, raise it as
+     blocking `SEC-n (for spec)`, not a note.
    - Realtime channel/room/socket subscriptions are authorized per channel, not only
      at connect.
    - Object/record ids are type-checked as scalars before both the authz check and

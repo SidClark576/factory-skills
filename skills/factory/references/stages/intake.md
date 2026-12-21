@@ -37,7 +37,7 @@ count.
 
 **Fast lane** (Autopilot only): add a line `Lane: fast` to feature.md when the request only changes UI, copy, tests,
 docs or plain helpers and touches nothing risky (auth, data, migrations, money, config, scripts, dependencies). Then
-`F next` skips the spec-writer and you write a short spec.v1.md yourself (its ACs from the Must items only). When unsure, leave it out. Never with `Ownership: yes`. A diff that turns
+`F next` skips the spec-writer and you write a short spec.v1.md yourself (its ACs from the Must items only). When unsure, leave it out. Never with `Ownership: yes`, and never when the request touches a project.md `Model flows:` path. A diff that turns
 out risky still goes the full way: the reviewers and the approver come back on their own.
 
 **Ownership job** (opt-in, cleanup or refactor only): only when the user's own words ask to clean up, refactor or

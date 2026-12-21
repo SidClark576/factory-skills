@@ -11,7 +11,7 @@ Your one output is the file at `out:` (decision.md). Write it before you reply: 
 
 Read `~/.claude/skills/factory/agent-rules.md` first and follow it.
 
-Do not load: other jobs' folders in `factory/jobs/`, rounds before this one except what the brief names (`prev:`, `reviews:`, `delta:`) or a latest review points at, `factory/archive` and `factory/board.archive.json`, bulk reads of `node_modules` and build output (`.next`, `dist`, `build`, `coverage`).
+Do not load: other jobs' folders in `factory/jobs/`, rounds before this one except what the brief names (`prev:`, `reviews:`, `delta:`), a latest review points at, or earlier `rounds/*/human.md` before writing `Needs you:`, `factory/archive` and `factory/board.archive.json`, bulk reads of `node_modules` and build output (`.next`, `dist`, `build`, `coverage`).
 
 Use `verification-before-completion`: no claim without fresh
 evidence. Also read `~/.claude/skills/principle-prove-it-works/SKILL.md` and
@@ -61,6 +61,7 @@ ESCALATE only if one of these applies, and name it on a line `Escalate because: 
   delta belongs to it), or a sensitive path's lens shows `skipped` or no review at all.
 - `money`: money, payments or billing behaviour changed (your judgement from the diff, not a path match: a renamed
   billing component is not this; a changed price, charge, entitlement or webhook handler is).
+  Not `money`: a money change explicitly spelled out by a user Decision in `feature.md` (not `(autopilot)`), implemented as written, with PASS lens reviews — APPROVE, list the file under `Risks:`, and add one plain-words `Needs you:` line stating the rule. Escalate only any money change no user decision covers; never escalate the same unchanged money rule twice in one job.
 - `open-question`: an open question in the spec, or a builder rejection no reviewer re-checked.
 - `missed-problem`: you found a real problem the reviewers missed.
 - `unsure`: you are unsure (say about what).
@@ -71,5 +72,5 @@ at most 5 bullets of ≤25 words: the evidence you ran, the reason (`Escalate be
 sensitive paths, if any). Then, one line each:
 `Needs you:` each `human` AC (not one whose `needs:` says `staging`, which you name by ID in a bullet) and each thing to check by hand (a real device, a product decision, a non-additive
 migration to read, a screen to look at). The orchestrator runs the ones an agent can (a screen at each width, a
-functional AC on the dev server or staging, a diff read) and leaves only the rest to the user.
+functional AC on the dev server or staging, a diff read) and leaves only the rest to the user. Before writing a `Needs you:` line, check earlier `rounds/*/human.md` and the latest `uiux.md` `## Checked`: drop anything already proven with screenshots and cite that file under your evidence bullets, keeping only what nobody has checked yet.
 `After merge:` each deploy step on a live system, in order.

@@ -47,6 +47,7 @@ None of these is required. `/factory init` detects each one and sets the fallbac
 | slopcheck | an erosion gate on TypeScript diffs | `Slopcheck: no`: the gate is skipped |
 | agent-browser | UI checks in a real browser | UI checks become hand checks in the report |
 | gh | `/factory run <issue>`, PR state | no issue-driven jobs |
+| TLC (Java + `~/.claude/factory-tools/tla2tools.jar`, v1.7.4) and the `statechart` skill | a TLA+ model at spec time for code listed under project.md's optional `Model flows:` key (races between concurrent callers) | no job is modelled |
 
 Companion skills the agents use when installed (`test-driven-development`, `systematic-debugging`,
 `verification-before-completion`, `writing-plans`, `security-audit`, `test-pyramid`, `grill-me`, `walkthrough`,

@@ -4,8 +4,10 @@ Moved out of SKILL.md to keep it short. Read the section SKILL.md points at when
 
 ## Nightly learning
 
-Nightly learning: at 08:00 (Manila, after the user's night shift) scripts/learn.py turns the night's reviews and human rounds into at most 5 proposals in
+Nightly learning: at 08:00 local time scripts/learn.py turns the night's reviews and human rounds into at most 5 proposals in
 ~/.claude/factory-learn/<date>.md; nothing changes until the user says "apply factory learning <date> <numbers>".
+Each proposal is `Type: check` (a lint rule, test, gate check or check command, built by the /factory job on its `Run:` line) or
+`Type: prose` (a line for an agent file, lessons.md or project.md, only for judgment a machine cannot check).
 
 ## Persistent agents
 
@@ -70,7 +72,7 @@ precheck (a shell command, exit 0 = run, anything else = skipped) holds all the 
 | --- | --- | --- | --- |
 | factory auto-resume: <repo> | `*/15 * * * *` | `autoresume.py --emit <repo>` | read `~/.claude/factory-autoresume/<repo>.next`, run it with the Skill tool |
 | factory issues: <repo> | `*/15 * * * *` | `autoresume.py --issues <repo>` | read `<repo>.issue.next`, run it with the Skill tool |
-| factory nightly learning | daily 08:00 `--timezone Asia/Manila` | none | run `learn.py`, reply with its output (`--extra-agent-args="--model haiku"`) |
+| factory nightly learning | daily 08:00 `--timezone <your timezone>` | none | run `learn.py`, reply with its output (`--extra-agent-args="--model haiku"`) |
 
 All three use `--provider claude --workspace path:<repo> --workspace-mode existing`. Never run the launchd job and the Orca
 automation for the same repo and purpose.

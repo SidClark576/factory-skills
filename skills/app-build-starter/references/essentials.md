@@ -1,7 +1,9 @@
 # ARCHITECTURE-ESSENTIALS.md template
 
-Short: only decisions where a wrong choice compiles, type-checks and passes
-review, then breaks in production. Each entry comes from the PRD, the code or
+Short: at most 200 lines, because every agent reads it whole before its
+first edit. Only decisions where a wrong choice compiles, type-checks and
+passes review, then breaks in production. A rule only one area needs goes in
+that area's doc, with one pointer line here. Each entry comes from the PRD, the code or
 the owner's answers. A section with no real entry is left out, and the
 sections left out share one line under the intro:
 `Sections <n, n> left out: no such trap known yet; add the section when one is found.`
